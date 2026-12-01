@@ -12,6 +12,13 @@ export async function POST(request: NextRequest) {
     const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
     const isMock = process.env.NODE_ENV === 'development' && (!secretKey || secretKey === 'sk_test_placeholder');
 
+    // En produccion, sin secreto de firma NO se acepta el evento: responder 500 hace
+    // que Stripe reintente en vez de darlo por entregado (REACTIVACION.md F2).
+    if (process.env.NODE_ENV === 'production' && (!webhookSecret || !secretKey)) {
+      console.error('[Stripe Webhook] STRIPE_WEBHOOK_SECRET/STRIPE_SECRET_KEY faltante en produccion');
+      return NextResponse.json({ error: 'Webhook no configurado' }, { status: 500 });
+    }
+
     if (isMock || !webhookSecret) {
       console.log('[Stripe Webhook Mock] Evento recibido');
       return NextResponse.json({ received: true, mock: true });

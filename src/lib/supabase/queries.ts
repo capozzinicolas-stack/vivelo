@@ -2,7 +2,12 @@ import { createClient } from './client';
 import { generateSlug } from '@/lib/slug';
 import type { Service, Booking, Profile, Extra, SubBooking, ServiceCategory, ServiceSubcategory, ServiceStatus, BookingStatus, BankingStatus, UserRole, VendorCalendarBlock, AvailabilityCheckResult, GoogleCalendarConnection, FeaturedPlacement, FeaturedSection, Campaign, CampaignStatus, CampaignSubscription, Notification, NotificationType, BlogPost, BlogPostLink, BlogStatus, FeaturedProvider, Review, ShowcaseItem, SiteBanner, Order, OrderStatus, CancellationPolicy, CancellationRule, CatalogCategory, CatalogSubcategory, CatalogZone, CategoryFieldDefinition, ServiceAdminComment } from '@/types/database';
 
-const isMockMode = () => process.env.NEXT_PUBLIC_SUPABASE_URL?.includes('placeholder') ?? true;
+const isMockMode = () => {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  // En produccion nunca caer a mock por una env var faltante (falla ruidosa). Ver REACTIVACION.md F2.
+  if (!url) return process.env.NODE_ENV !== 'production';
+  return url.includes('placeholder');
+};
 
 // ─── SERVICES ───────────────────────────────────────────────
 

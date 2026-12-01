@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
+import { isAuthorizedCron } from '@/lib/cron-auth';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { waProviderNoServiceReminder } from '@/lib/whatsapp';
 
 export async function GET(request: Request) {
-  // Verify cron secret
-  const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

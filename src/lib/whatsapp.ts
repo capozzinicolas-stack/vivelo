@@ -126,8 +126,8 @@ export async function sendWhatsAppEvent(params: {
   try {
     const result = await mirloSendTemplate(phone, metaTemplateId, components);
 
-    // Log success
-    await supabase.from('whatsapp_events').insert({
+    // Log success (revisar error: un insert fallido antes se perdia en silencio)
+    const { error: logError } = await supabase.from('whatsapp_events').insert({
       event_type: eventType,
       profile_id: recipientId,
       phone,
@@ -138,6 +138,7 @@ export async function sendWhatsAppEvent(params: {
       booking_id: bookingId || null,
       service_id: serviceId || null,
     });
+    if (logError) console.error(`[WhatsApp] No se pudo registrar ${eventType} en whatsapp_events:`, logError.message);
 
     console.log(`[WhatsApp] ${eventType} sent to ${recipientName} (${phone}), mirlo_id=${result.id}`);
     return { success: true, messageId: result.id };
@@ -155,7 +156,10 @@ export async function sendWhatsAppEvent(params: {
       error_message: error instanceof Error ? error.message : 'Unknown error',
       booking_id: bookingId || null,
       service_id: serviceId || null,
-    }).then(() => {}, () => {});
+    }).then(
+      ({ error: logError }) => { if (logError) console.error(`[WhatsApp] No se pudo registrar fallo de ${eventType}:`, logError.message); },
+      () => {},
+    );
 
     return { success: false };
   }

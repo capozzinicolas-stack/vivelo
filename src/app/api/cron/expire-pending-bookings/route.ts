@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
+import { cleanupOrphanPendingOrders } from '@/lib/orphan-orders';
+import { isAuthorizedCron } from '@/lib/cron-auth';
+import { isStripeMock } from '@/lib/stripe-mode';
 import Stripe from 'stripe';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 export async function GET(request: Request) {
-  // Verify cron secret
-  const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -13,6 +14,9 @@ export async function GET(request: Request) {
   const now = new Date().toISOString();
 
   console.log(`[ExpirePendingBookings] Running at ${now}`);
+
+  // Limpia ordenes abandonadas en checkout (bookings pending sin deadline)
+  const orphans = await cleanupOrphanPendingOrders(supabase);
 
   // Find bookings with expired acceptance deadline
   const { data: expiredBookings, error } = await supabase
@@ -29,7 +33,7 @@ export async function GET(request: Request) {
 
   if (!expiredBookings || expiredBookings.length === 0) {
     console.log('[ExpirePendingBookings] No expired bookings found');
-    return NextResponse.json({ processed: 0 });
+    return NextResponse.json({ processed: 0, orphans });
   }
 
   console.log(`[ExpirePendingBookings] Found ${expiredBookings.length} expired bookings`);
@@ -88,7 +92,7 @@ export async function GET(request: Request) {
             .single();
 
           const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
-          const isMock = !secretKey || secretKey === 'sk_test_placeholder';
+          const isMock = isStripeMock();
 
           if (order?.stripe_payment_intent_id && !isMock) {
             const stripe = new Stripe(secretKey!);
@@ -178,5 +182,5 @@ export async function GET(request: Request) {
   }
 
   console.log(`[ExpirePendingBookings] Processed ${processed} bookings`);
-  return NextResponse.json({ processed });
+  return NextResponse.json({ processed, orphans });
 }

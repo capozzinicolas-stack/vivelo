@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isStripeMock } from '@/lib/stripe-mode';
 import Stripe from 'stripe';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { requireRole, isAuthError } from '@/lib/auth/api-auth';
@@ -93,7 +94,7 @@ export async function POST(
       }) ?? false;
 
       const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
-      const isMock = !secretKey || secretKey === 'sk_test_placeholder';
+      const isMock = isStripeMock();
 
       if (allRejectedOrCancelled && order.stripe_payment_intent_id) {
         // All rejected/cancelled → cancel PI entirely
