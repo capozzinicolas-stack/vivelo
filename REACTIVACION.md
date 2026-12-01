@@ -307,5 +307,6 @@ Los ítems S del bloque crítico/alto se resuelven en ~2–3 días de trabajo.
 ## Incidente 2026-12-01: RLS desactivado en `profiles`
 - Supabase Security Advisor detecto RLS apagado en `public.profiles`: `anon` podia leer, editar, borrar y truncar todos los perfiles (incl. `role`, RFC/CLABE).
 - Migracion `00125_profiles_rls_reenable.sql` aplicada en prod el 2026-12-01: `is_admin()` sin recursion, trigger de columnas privilegiadas, revoke INSERT/DELETE/TRUNCATE, RLS reactivado, `profiles_public` con `security_invoker`, `category_field_definitions` escritura solo admin. Verificado: anon lee `[]` y no puede editar.
-- [ ] Pendiente: la politica "Authenticated users can view profiles" sigue exponiendo RFC/CLABE a cualquier usuario logueado. Requiere quitar `select('*')`/`profiles(*)` del cliente.
+- [x] RFC/CLABE: migracion `00126` (privilegios por columna + RPC `get_my_banking`) aplicada 2026-12-01 tras desplegar el codigo sin `select('*')`. La CLABE tambien salia en el HTML publico de servicios (`provider:profiles(*)`); ya no. Verificado: anon recibe 42501 al pedir `clabe` o `*`.
+- [ ] Pendiente: usuarios logueados aun leen email/telefono de otros perfiles (los usan proveedores/clientes en reservas).
 - [ ] Pendiente: 32 warnings menores (search_path mutable en funciones, etc.).
