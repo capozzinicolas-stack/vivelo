@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { alertAdmins, errorMessage } from '@/lib/alerts';
 import Stripe from 'stripe';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { PROVIDER_ACCEPTANCE_HOURS } from '@/lib/constants';
@@ -408,6 +409,11 @@ export async function POST(request: NextRequest) {
     } catch (processErr) {
       console.error(`[Stripe Webhook] Error procesando ${event.id}, liberando claim:`, processErr);
       await supabaseAdmin.from('stripe_webhook_events').delete().eq('id', event.id);
+      await alertAdmins(`Webhook de Stripe fallo (${event.type})`, [
+        `Evento: ${event.id}`,
+        `Error: ${errorMessage(processErr)}`,
+        'Stripe lo reintentara; si sigue fallando, revisar logs.',
+      ]);
       return NextResponse.json({ error: 'Error procesando webhook' }, { status: 500 });
     }
 
