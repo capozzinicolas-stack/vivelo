@@ -303,3 +303,9 @@ Los ítems S del bloque crítico/alto se resuelven en ~2–3 días de trabajo.
 | P4 | Instagram/Bright Data, analytics de demanda para priorizar, A/B de copies | continuo |
 
 **Métricas meta (para calibrar después del primer lote):** respuesta ≥ 15 %, registro ≥ 5 % de contactados, servicio publicado ≥ 60 % de registrados.
+
+## Incidente 2026-12-01: RLS desactivado en `profiles`
+- Supabase Security Advisor detecto RLS apagado en `public.profiles`: `anon` podia leer, editar, borrar y truncar todos los perfiles (incl. `role`, RFC/CLABE).
+- Migracion `00125_profiles_rls_reenable.sql` aplicada en prod el 2026-12-01: `is_admin()` sin recursion, trigger de columnas privilegiadas, revoke INSERT/DELETE/TRUNCATE, RLS reactivado, `profiles_public` con `security_invoker`, `category_field_definitions` escritura solo admin. Verificado: anon lee `[]` y no puede editar.
+- [ ] Pendiente: la politica "Authenticated users can view profiles" sigue exponiendo RFC/CLABE a cualquier usuario logueado. Requiere quitar `select('*')`/`profiles(*)` del cliente.
+- [ ] Pendiente: 32 warnings menores (search_path mutable en funciones, etc.).
