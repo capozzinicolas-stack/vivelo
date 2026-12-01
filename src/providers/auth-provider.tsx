@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { Profile, UserRole } from '@/types/database';
 import { mockUsers } from '@/data/mock-users';
+import { PROFILE_SAFE_COLUMNS } from '@/lib/supabase/profile-columns';
 
 interface AuthContextType {
   user: Profile | null;
@@ -13,6 +14,33 @@ interface AuthContextType {
   switchMockUser: (role: UserRole) => void;
   updateUser: (updates: Partial<Profile>) => void;
   isMockMode: boolean;
+}
+
+/**
+ * Lee el perfil propio: columnas seguras + datos bancarios via RPC
+ * (el SELECT directo de rfc/clabe esta revocado, migracion 00126).
+ */
+async function fetchOwnProfile(
+  supabase: ReturnType<typeof import('@/lib/supabase/client').createClient>,
+  userId: string
+): Promise<Profile | null> {
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select(PROFILE_SAFE_COLUMNS)
+    .eq('id', userId)
+    .single();
+  if (!profile) return null;
+
+  const { data: banking, error } = await supabase.rpc('get_my_banking');
+  if (error) console.warn('[Auth] get_my_banking fallo:', error.message);
+  const row = Array.isArray(banking) ? banking[0] : banking;
+  return {
+    ...(profile as unknown as Profile),
+    rfc: row?.rfc ?? null,
+    clabe: row?.clabe ?? null,
+    bank_document_url: row?.bank_document_url ?? null,
+    banking_rejection_reason: row?.banking_rejection_reason ?? null,
+  };
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -52,11 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data: { user: authUser } } = await supabase.auth.getUser();
 
         if (authUser) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', authUser.id)
-            .single();
+          const profile = await fetchOwnProfile(supabase, authUser.id);
 
           setUser(profile);
         }
@@ -85,11 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: { user: authUser } } = await supabase.auth.getUser();
     if (authUser) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authUser.id)
-        .single();
+      const profile = await fetchOwnProfile(supabase, authUser.id);
       setUser(profile);
       return profile;
     }

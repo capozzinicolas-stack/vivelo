@@ -1,5 +1,6 @@
 import { createServerSupabaseClient } from './server';
 import { createAdminSupabaseClient } from './admin';
+import { PROFILE_PUBLIC_COLUMNS } from './profile-columns';
 import type { Service, Profile, BlogPost, BlogPostLink, FeaturedPlacement, FeaturedSection, Campaign, CampaignSubscription, FeaturedProvider, ShowcaseItem, SiteBanner, CatalogCategory, CatalogZone, LandingPageBanner, LandingBannerPosition } from '@/types/database';
 
 /**
@@ -14,7 +15,7 @@ export async function getServiceByIdServer(id: string): Promise<Service | null> 
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, extras(*), provider:profiles!provider_id(*), cancellation_policy:cancellation_policies(*)')
+    .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS}), cancellation_policy:cancellation_policies(*)`)
     .eq('id', id)
     .single();
   if (!error) return data;
@@ -30,7 +31,7 @@ export async function getServiceByIdServer(id: string): Promise<Service | null> 
   let provider = null;
   try {
     const adminSb = createAdminSupabaseClient();
-    const { data: p } = await adminSb.from('profiles').select('*').eq('id', fallback.provider_id).single();
+    const { data: p } = await adminSb.from('profiles').select(PROFILE_PUBLIC_COLUMNS).eq('id', fallback.provider_id).single();
     if (p) provider = p;
   } catch { /* ignore */ }
   return { ...fallback, extras: [], provider } as unknown as Service;
@@ -40,7 +41,7 @@ export async function getServiceBySlugServer(slug: string): Promise<Service | nu
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, extras(*), provider:profiles!provider_id(*), cancellation_policy:cancellation_policies(*)')
+    .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS}), cancellation_policy:cancellation_policies(*)`)
     .eq('slug', slug)
     .single();
   if (!error) return data;
@@ -56,7 +57,7 @@ export async function getServiceBySlugServer(slug: string): Promise<Service | nu
   let provider = null;
   try {
     const adminSb = createAdminSupabaseClient();
-    const { data: p } = await adminSb.from('profiles').select('*').eq('id', fallback.provider_id).single();
+    const { data: p } = await adminSb.from('profiles').select(PROFILE_PUBLIC_COLUMNS).eq('id', fallback.provider_id).single();
     if (p) provider = p;
   } catch { /* ignore */ }
   return { ...fallback, extras: [], provider } as unknown as Service;
@@ -85,7 +86,7 @@ export async function getActiveServicesServer(): Promise<Service[]> {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, extras(*), provider:profiles!provider_id(*)')
+    .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
     .eq('status', 'active')
     .order('created_at', { ascending: false });
   if (!error) return data || [];
@@ -123,7 +124,7 @@ export async function getRelatedServicesServer(categoryId: string, excludeId: st
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, provider:profiles!provider_id(*)')
+    .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
     .eq('status', 'active')
     .eq('category', categoryId)
     .neq('id', excludeId)
@@ -141,23 +142,23 @@ export async function getRelatedServicesServer(categoryId: string, excludeId: st
 export async function getProfileByIdServer(id: string): Promise<Profile | null> {
   // Use admin client to bypass RLS — profiles SELECT is now restricted to owner/admin only
   const supabase = createAdminSupabaseClient();
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', id).single();
+  const { data, error } = await supabase.from('profiles').select(PROFILE_PUBLIC_COLUMNS).eq('id', id).single();
   if (error) {
     console.warn('[getProfileByIdServer] Failed:', error.message);
     return null;
   }
-  return data;
+  return data as unknown as Profile;
 }
 
 export async function getProfileBySlugServer(slug: string): Promise<Profile | null> {
   // Use admin client to bypass RLS — profiles SELECT is now restricted to owner/admin only
   const supabase = createAdminSupabaseClient();
-  const { data, error } = await supabase.from('profiles').select('*').eq('slug', slug).single();
+  const { data, error } = await supabase.from('profiles').select(PROFILE_PUBLIC_COLUMNS).eq('slug', slug).single();
   if (error) {
     console.warn('[getProfileBySlugServer] Failed:', error.message);
     return null;
   }
-  return data;
+  return data as unknown as Profile;
 }
 
 // ─── BLOG ───────────────────────────────────────────────────
@@ -292,7 +293,7 @@ export async function getReviewsByServiceServer(serviceId: string): Promise<Arra
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('reviews')
-    .select('*, client:profiles!client_id(*)')
+    .select(`*, client:profiles!client_id(${PROFILE_PUBLIC_COLUMNS})`)
     .eq('service_id', serviceId)
     .eq('status', 'approved')
     .order('created_at', { ascending: false });
@@ -332,7 +333,7 @@ export async function getFeaturedPlacementsServer(section?: FeaturedSection): Pr
   const supabase = createServerSupabaseClient();
   let query = supabase
     .from('featured_placements')
-    .select('*, service:services(*, provider:profiles!provider_id(*))')
+    .select(`*, service:services(*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS}))`)
     .lte('start_date', new Date().toISOString())
     .gte('end_date', new Date().toISOString())
     .order('position', { ascending: true });
@@ -350,7 +351,7 @@ export async function getActiveCampaignsWithServicesServer(): Promise<(Campaign 
   const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('campaigns')
-    .select('*, subscriptions:campaign_subscriptions(*, service:services(*, provider:profiles!provider_id(*)))')
+    .select(`*, subscriptions:campaign_subscriptions(*, service:services(*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})))`)
     .eq('status', 'active')
     .lte('start_date', now)
     .gte('end_date', now)
@@ -478,7 +479,7 @@ export async function getActiveFeaturedProvidersServer(): Promise<FeaturedProvid
   const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('featured_providers')
-    .select('*, provider:profiles!provider_id(*)')
+    .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
     .lte('start_date', now)
     .gte('end_date', now)
     .order('position', { ascending: true });
@@ -522,7 +523,7 @@ export async function getNewServicesServer(days = 15): Promise<Service[]> {
   cutoff.setDate(cutoff.getDate() - days);
   const { data, error } = await supabase
     .from('services')
-    .select('*, provider:profiles!provider_id(*)')
+    .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
     .eq('status', 'active')
     .gte('created_at', cutoff.toISOString())
     .order('created_at', { ascending: false })
@@ -538,7 +539,7 @@ export async function getTopRatedServicesServer(limit = 20): Promise<Service[]> 
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, provider:profiles!provider_id(*)')
+    .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
     .eq('status', 'active')
     .gt('review_count', 0)
     .order('avg_rating', { ascending: false })
@@ -576,7 +577,7 @@ export async function getMostBookedServicesServer(limit = 10): Promise<(Service 
   const serverSupabase = createServerSupabaseClient();
   const { data: services, error: servicesError } = await serverSupabase
     .from('services')
-    .select('*, provider:profiles!provider_id(*)')
+    .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
     .in('id', topServiceIds)
     .eq('status', 'active');
   if (servicesError || !services) {
