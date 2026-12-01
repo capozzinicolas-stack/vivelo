@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cleanupOrphanPendingOrders } from '@/lib/orphan-orders';
 import { isAuthorizedCron } from '@/lib/cron-auth';
-import { isStripeMock } from '@/lib/stripe-mode';
-import Stripe from 'stripe';
+import { retryStuckSettlements } from '@/lib/order-settlement';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 export async function GET(request: Request) {
@@ -33,7 +32,8 @@ export async function GET(request: Request) {
 
   if (!expiredBookings || expiredBookings.length === 0) {
     console.log('[ExpirePendingBookings] No expired bookings found');
-    return NextResponse.json({ processed: 0, orphans });
+    const settlements = await retryStuckSettlements(supabase);
+    return NextResponse.json({ processed: 0, orphans, settlements });
   }
 
   console.log(`[ExpirePendingBookings] Found ${expiredBookings.length} expired bookings`);
@@ -68,71 +68,7 @@ export async function GET(request: Request) {
       }
     }
 
-    // Check order: if all bookings are now rejected/cancelled → cancel PI
-    if (booking.order_id) {
-      try {
-        const { data: siblings } = await supabase
-          .from('bookings')
-          .select('id, status, total')
-          .eq('order_id', booking.order_id);
-
-        const allRejectedOrCancelled = siblings?.every(b =>
-          b.status === 'rejected' || b.status === 'cancelled'
-        ) ?? false;
-
-        const allSettled = siblings?.every(b =>
-          b.status === 'confirmed' || b.status === 'rejected' || b.status === 'cancelled'
-        ) ?? false;
-
-        if (allRejectedOrCancelled || allSettled) {
-          const { data: order } = await supabase
-            .from('orders')
-            .select('stripe_payment_intent_id')
-            .eq('id', booking.order_id)
-            .single();
-
-          const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
-          const isMock = isStripeMock();
-
-          if (order?.stripe_payment_intent_id && !isMock) {
-            const stripe = new Stripe(secretKey!);
-
-            if (allRejectedOrCancelled) {
-              try {
-                await stripe.paymentIntents.cancel(order.stripe_payment_intent_id);
-                console.log(`[ExpirePendingBookings] Cancelled PI ${order.stripe_payment_intent_id}`);
-              } catch (stripeErr) {
-                console.error(`[ExpirePendingBookings] Stripe cancel failed:`, stripeErr);
-              }
-
-              await supabase
-                .from('orders')
-                .update({ status: 'cancelled', updated_at: now })
-                .eq('id', booking.order_id);
-
-            } else if (allSettled) {
-              // Partial capture for confirmed bookings
-              const confirmedTotal = siblings
-                ?.filter(b => b.status === 'confirmed')
-                .reduce((sum, b) => sum + (b.total || 0), 0) ?? 0;
-
-              if (confirmedTotal > 0) {
-                try {
-                  await stripe.paymentIntents.capture(order.stripe_payment_intent_id, {
-                    amount_to_capture: Math.round(confirmedTotal * 100),
-                  });
-                  console.log(`[ExpirePendingBookings] Partial capture of ${confirmedTotal} MXN`);
-                } catch (stripeErr) {
-                  console.error(`[ExpirePendingBookings] Stripe partial capture failed:`, stripeErr);
-                }
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.error(`[ExpirePendingBookings] Order check failed for ${booking.order_id}:`, err);
-      }
-    }
+    // La liquidacion del PI se hace abajo, una vez por orden (retryStuckSettlements)
 
     // WhatsApp notifications (non-blocking)
     try {
@@ -182,5 +118,9 @@ export async function GET(request: Request) {
   }
 
   console.log(`[ExpirePendingBookings] Processed ${processed} bookings`);
-  return NextResponse.json({ processed, orphans });
+
+  // Captura/cancela ordenes cuyos bookings ya se resolvieron, incluidas las que
+  // fallaron en Stripe al aceptar/rechazar (reintento F5).
+  const settlements = await retryStuckSettlements(supabase);
+  return NextResponse.json({ processed, orphans, settlements });
 }

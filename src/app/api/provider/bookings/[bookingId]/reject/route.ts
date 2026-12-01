@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isStripeMock } from '@/lib/stripe-mode';
-import Stripe from 'stripe';
+import { settleOrderPayment } from '@/lib/order-settlement';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { requireRole, isAuthError } from '@/lib/auth/api-auth';
 
@@ -72,67 +71,10 @@ export async function POST(
       }
     }
 
-    // 6. Check other bookings in the order to decide PI action
-    const order = booking.order as { id: string; stripe_payment_intent_id: string | null; status: string } | null;
-
+    // 6. Liquidar el pago (cancelar hold o captura parcial) si ya no quedan pendientes
+    const order = booking.order as { id: string } | null;
     if (order?.id) {
-      const { data: siblings } = await supabase
-        .from('bookings')
-        .select('id, status, total')
-        .eq('order_id', order.id);
-
-      // This booking is now 'rejected' (update above), but siblings still shows old status
-      // So we treat current bookingId as 'rejected' manually
-      const allRejectedOrCancelled = siblings?.every(b => {
-        if (b.id === bookingId) return true; // this one is now rejected
-        return b.status === 'rejected' || b.status === 'cancelled';
-      }) ?? false;
-
-      const allSettled = siblings?.every(b => {
-        if (b.id === bookingId) return true;
-        return b.status === 'confirmed' || b.status === 'rejected' || b.status === 'cancelled';
-      }) ?? false;
-
-      const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
-      const isMock = isStripeMock();
-
-      if (allRejectedOrCancelled && order.stripe_payment_intent_id) {
-        // All rejected/cancelled → cancel PI entirely
-        if (!isMock) {
-          try {
-            const stripe = new Stripe(secretKey!);
-            await stripe.paymentIntents.cancel(order.stripe_payment_intent_id);
-            console.log(`[Provider Reject] Cancelled PI ${order.stripe_payment_intent_id}`);
-          } catch (stripeErr) {
-            console.error('[Provider Reject] Stripe cancel failed:', stripeErr);
-          }
-        }
-
-        // Update order to cancelled
-        await supabase
-          .from('orders')
-          .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-          .eq('id', order.id);
-
-      } else if (allSettled && !allRejectedOrCancelled && order.stripe_payment_intent_id) {
-        // Mix: some confirmed, this one rejected — partial capture
-        const confirmedTotal = siblings
-          ?.filter(b => b.id !== bookingId && b.status === 'confirmed')
-          .reduce((sum, b) => sum + (b.total || 0), 0) ?? 0;
-
-        if (confirmedTotal > 0 && !isMock) {
-          try {
-            const stripe = new Stripe(secretKey!);
-            await stripe.paymentIntents.capture(order.stripe_payment_intent_id, {
-              amount_to_capture: Math.round(confirmedTotal * 100),
-            });
-            console.log(`[Provider Reject] Partial capture of ${confirmedTotal} MXN for PI ${order.stripe_payment_intent_id}`);
-          } catch (stripeErr) {
-            console.error('[Provider Reject] Stripe partial capture failed:', stripeErr);
-          }
-        }
-      }
-      // else: other bookings still pending — wait for them
+      await settleOrderPayment(supabase, order.id, '[Provider Reject]');
     }
 
     // 7. WhatsApp notifications (non-blocking)

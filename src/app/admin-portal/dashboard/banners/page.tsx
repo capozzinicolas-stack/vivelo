@@ -102,6 +102,8 @@ export default function AdminBannersPage() {
     }
   };
 
+  // Carga inicial unica al montar
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadBanners(); }, []);
 
   const resetForm = () => {

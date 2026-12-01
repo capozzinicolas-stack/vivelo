@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { requireAuth, isAuthError } from '@/lib/auth/api-auth';
 import { validateBody, CreatePaymentIntentSchema } from '@/lib/validations/api-schemas';
 import { MIN_BOOKING_ADVANCE_HOURS } from '@/lib/constants';
+import { mexicoCityDateTime } from '@/lib/timezone';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { computeExpectedBookingTotal, isUnderpriced, AMOUNT_TOLERANCE_MXN } from '@/lib/payment-amount';
 
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
       if (orderBookings && orderBookings.length > 0) {
         const now = new Date();
         for (const b of orderBookings) {
-          const eventStart = new Date(`${b.event_date}T${b.start_time || '00:00'}:00`);
+          const eventStart = mexicoCityDateTime(b.event_date, b.start_time);
           const hoursUntilEvent = (eventStart.getTime() - now.getTime()) / (1000 * 60 * 60);
           if (hoursUntilEvent < MIN_BOOKING_ADVANCE_HOURS) {
             return NextResponse.json(

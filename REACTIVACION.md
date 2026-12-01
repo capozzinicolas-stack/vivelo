@@ -32,13 +32,14 @@
 - [x] Vitest + script `npm test`.
 
 **Pendiente:**
-- [ ] **F0:** revocar el PAT de GitHub (Nick).
-- [ ] **F5:** reintento de captura y handler `canceled`. Toca el webhook; va en una ronda propia con tests.
-- [ ] **F6:** cron horario (requiere Vercel Pro).
-- [ ] **F8:** baseline de migraciones con Supabase CLI. Requiere `supabase login`.
+- [x] **F0:** PAT de GitHub revocado (Nick, 2026-11-30).
+- [x] **F5:** liquidación del PI centralizada en `src/lib/order-settlement.ts` (accept, reject y cron usan la misma función, con idempotency keys). Si Stripe falla, la orden queda `authorized` y el cron la reintenta. El webhook `payment_intent.canceled` ahora también cancela bookings `confirmed`/`in_progress` que nunca se cobraron y avisa al proveedor. 6 tests.
+- [ ] **F6:** cron horario. Hobby solo permite crons diarios y además es de uso no comercial: hay que pasar a Pro. Al subir, cambiar `expire-pending-bookings` a `0 * * * *`.
+- [ ] **F8:** auditoría hecha (2026-11-30): todas las migraciones están aplicadas en prod excepto **00031** (`marketing_events`, `utm_attribution`), que el tracker de impresiones del homepage usa y hoy falla en silencio. 00116 se reemplazó por 00117 (correcto). Pendiente con aprobación de Nick: aplicar 00031 y registrar el historial con `supabase migration repair --status applied`.
 - [ ] **F9:** cargar las llaves que faltan.
-- [ ] **F13:** idempotencia temprana del webhook.
-- [ ] **F14:** CI.
+- [x] **F13:** el webhook reclama el evento en `stripe_webhook_events` antes de procesarlo (PK → sin doble proceso). Si falla, libera el claim y responde 500 para que Stripe reintente.
+- [x] **F14:** CI en GitHub Actions (`.github/workflows/ci.yml`): lint, tipos y tests en cada PR.
+- [x] **F17:** 0 warnings de lint. La validación de 24 h usa hora CDMX (`src/lib/timezone.ts`); además antes nunca se ejecutaba porque `start_time` viene como `HH:MM:SS` y la fecha salía inválida.
 - [ ] **F15:** upgrade de Next.
 
 ## 0.1 Categorías prioritarias (research 2026-11-30)
