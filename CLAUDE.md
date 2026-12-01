@@ -4,14 +4,15 @@ Guia completa para trabajar con el codigo de Vivelo. Este archivo documenta toda
 
 ## Descripcion del Proyecto
 
-Vivelo es un marketplace mexicano de servicios para eventos que conecta clientes con proveedores (catering, audio, decoracion, foto/video, staff, belleza, mobiliario) en 9 zonas. Stack: Next.js 14 App Router, Supabase (auth + DB + storage), Stripe (pagos en MXN), Google Calendar (sync del proveedor), Anthropic Claude (asistente Vivi). Desplegado en Vercel: `solovivelo.com` (consumidor) y `admin.solovivelo.com` (admin).
+Vivelo es un marketplace mexicano de servicios para eventos que conecta clientes con proveedores (catering, audio, decoracion, foto/video, staff, belleza, mobiliario) en 9 zonas. Stack: Next.js 16 App Router (React 19), Supabase (auth + DB + storage), Stripe (pagos en MXN), Google Calendar (sync del proveedor), Anthropic Claude (asistente Vivi). Desplegado en Vercel: `solovivelo.com` (consumidor) y `admin.solovivelo.com` (admin).
 
 ## Comandos
 
 ```bash
 npm run dev      # Servidor de desarrollo en localhost:3000
 npm run build    # Build de produccion
-npm run lint     # ESLint (next/core-web-vitals + next/typescript)
+npm run lint     # ESLint 9 flat config (eslint.config.mjs: core-web-vitals + typescript)
+npm test         # Vitest
 npm start        # Servidor de produccion
 ```
 

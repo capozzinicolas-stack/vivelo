@@ -24,10 +24,11 @@ const mediaTypeLabels: Record<string, string> = {
 };
 
 interface Props {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const post = await getBlogPostBySlugServer(params.slug);
   if (!post) return { title: 'Post no encontrado' };
 
@@ -84,7 +85,8 @@ function getYouTubeId(url: string): string | null {
   return match ? match[1] : null;
 }
 
-export default async function BlogPostPage({ params }: Props) {
+export default async function BlogPostPage(props: Props) {
+  const params = await props.params;
   const post = await getBlogPostBySlugServer(params.slug);
 
   if (!post) {

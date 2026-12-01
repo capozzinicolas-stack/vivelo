@@ -12,11 +12,12 @@ import { categories as fallbackCategories } from '@/data/categories';
 import type { Service } from '@/types/database';
 
 interface Props {
-  params: { categoria: string; zona: string };
-  searchParams: { subcategoria?: string };
+  params: Promise<{ categoria: string; zona: string }>;
+  searchParams: Promise<{ subcategoria?: string }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const category = fallbackCategories.find(c => c.value === params.categoria);
   const zone = VIVELO_ZONES.find(z => z.slug === params.zona);
   if (!category || !zone) return { title: 'Servicios' };
@@ -33,7 +34,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function CategoriaZonaLandingPage({ params, searchParams }: Props) {
+export default async function CategoriaZonaLandingPage(props: Props) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const category = fallbackCategories.find(c => c.value === params.categoria);
   const zone = VIVELO_ZONES.find(z => z.slug === params.zona);
   if (!category || !zone) notFound();

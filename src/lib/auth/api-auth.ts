@@ -6,11 +6,11 @@ import type { UserRole, AdminLevel } from '@/types/database';
 type AuthResult = {
   user: { id: string; email?: string };
   profile: { id: string; role: UserRole; admin_level: AdminLevel | null; [key: string]: unknown };
-  supabase: ReturnType<typeof createServerSupabaseClient>;
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>;
 };
 
 export async function getAuthenticatedUser(): Promise<AuthResult | null> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) return null;
 

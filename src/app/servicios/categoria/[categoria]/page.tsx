@@ -11,8 +11,8 @@ import { categories as fallbackCategories } from '@/data/categories';
 import type { Service } from '@/types/database';
 
 interface Props {
-  params: { categoria: string };
-  searchParams: { subcategoria?: string };
+  params: Promise<{ categoria: string }>;
+  searchParams: Promise<{ subcategoria?: string }>;
 }
 
 function getCategoryContent(slug: string): { description: string; content: string } | null {
@@ -45,7 +45,8 @@ function getCategoryContent(slug: string): { description: string; content: strin
   return contents[slug] || null;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const fallback = fallbackCategories.find(c => c.value === params.categoria);
   if (!fallback) return { title: 'Categoria' };
 
@@ -61,7 +62,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function CategoriaLandingPage({ params, searchParams }: Props) {
+export default async function CategoriaLandingPage(props: Props) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const fallback = fallbackCategories.find(c => c.value === params.categoria);
   if (!fallback) notFound();
 

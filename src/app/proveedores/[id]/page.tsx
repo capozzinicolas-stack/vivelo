@@ -12,10 +12,11 @@ import { isUUID } from '@/lib/slug';
 import { ProviderServicesGrid } from './provider-services-grid';
 
 interface Props {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const provider = isUUID(params.id)
     ? await getProfileByIdServer(params.id)
     : await getProfileBySlugServer(params.id);
@@ -37,7 +38,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ProveedorPublicPage({ params }: Props) {
+export default async function ProveedorPublicPage(props: Props) {
+  const params = await props.params;
   const idOrSlug = params.id;
 
   // If UUID, redirect permanently to slug URL
