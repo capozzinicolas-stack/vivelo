@@ -310,3 +310,12 @@ Los ítems S del bloque crítico/alto se resuelven en ~2–3 días de trabajo.
 - [x] RFC/CLABE: migracion `00126` (privilegios por columna + RPC `get_my_banking`) aplicada 2026-12-01 tras desplegar el codigo sin `select('*')`. La CLABE tambien salia en el HTML publico de servicios (`provider:profiles(*)`); ya no. Verificado: anon recibe 42501 al pedir `clabe` o `*`.
 - [ ] Pendiente: usuarios logueados aun leen email/telefono de otros perfiles (los usan proveedores/clientes en reservas).
 - [ ] Pendiente: 32 warnings menores (search_path mutable en funciones, etc.).
+
+## Prueba E2E de checkout en prod (2026-12-01)
+- Flujo auth & capture verificado de punta a punta con tarjeta 4242 (Stripe test): orden `pending` → `authorized` (webhook, deadline 48h) → proveedor acepta → captura → `payment_intent.succeeded` → orden `paid`, booking `confirmed`, comision 720 (12%).
+- Hallazgos corregidos durante la prueba:
+  - Webhook de Stripe ("vivelo sandbox", `we_1T4QFAIEnywMe8oSyPNyWYMZ`) no escuchaba `payment_intent.amount_capturable_updated` ni `payment_intent.canceled`: ninguna orden con auth & capture se habia autorizado nunca. Agregados.
+  - WhatsApps fire-and-forget se perdian al congelarse la funcion serverless (solo existian `provider_welcome`). Fix con `waitUntil` (commit af4e1cf) — pendiente de deploy.
+  - Direccion bloqueada cuando Google Places falla (BillingNotEnabledMapError). Fix en `address-autocomplete.tsx` (e16735c) — pendiente de deploy. Cuenta de facturacion de Google Cloud reabierta.
+- [ ] Las llaves de Stripe en prod son del sandbox "vivelo sandbox" (`acct_1T4Q8tIEnywMe8oS`) de otra persona. Para cobrar de verdad: cuenta verificada a nombre de la empresa, llaves live y webhook live con los 5 eventos.
+- [ ] `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` no esta en Vercel; hoy llega por el `.env.local` subido con `vercel --prod`.
