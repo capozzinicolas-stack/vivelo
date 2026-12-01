@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import type { UserRole, AdminLevel } from '@/types/database';
 
 type AuthResult = {
@@ -13,7 +14,9 @@ export async function getAuthenticatedUser(): Promise<AuthResult | null> {
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) return null;
 
-  const { data: profile } = await supabase
+  // Perfil completo (incluye datos bancarios) via service-role: el usuario ya
+  // esta autenticado y solo se lee su propia fila (migracion 00126).
+  const { data: profile } = await createAdminSupabaseClient()
     .from('profiles')
     .select('*')
     .eq('id', user.id)

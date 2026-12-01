@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { isRateLimited, getClientIp } from '@/lib/rate-limit';
 import Anthropic from '@anthropic-ai/sdk';
 import { VIVI_SYSTEM_PROMPT } from '@/lib/chat/system-prompt';
 import { getChatTools } from '@/lib/chat/tools';
@@ -7,6 +8,7 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_MESSAGES = 40; // sliding window: 20 pairs
+const MAX_MESSAGE_CHARS = 2000; // tope por mensaje para acotar costo
 
 function createSSEStream() {
   const encoder = new TextEncoder();
@@ -36,6 +38,14 @@ function createSSEStream() {
 export async function POST(request: NextRequest) {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
 
+  // Rate limit por IP: endpoint publico que consume API de Anthropic (REACTIVACION.md F7)
+  if (isRateLimited('chat', getClientIp(request), { windowMs: 10 * 60_000, max: 30 })) {
+    return new Response(JSON.stringify({ error: 'Demasiados mensajes. Intenta de nuevo en unos minutos.' }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
   let body: { messages: { role: string; content: string }[] };
   try {
     body = await request.json();
@@ -46,7 +56,9 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const userMessages = (body.messages || []).slice(-MAX_MESSAGES);
+  const userMessages = (body.messages || [])
+    .slice(-MAX_MESSAGES)
+    .map(m => ({ ...m, content: String(m.content ?? '').slice(0, MAX_MESSAGE_CHARS) }));
 
   // Mock mode when no API key
   if (!apiKey || apiKey === 'sk-placeholder') {
@@ -101,7 +113,7 @@ export async function POST(request: NextRequest) {
 
       while (toolRounds <= MAX_TOOL_ROUNDS) {
         const response = await anthropic.messages.create({
-          model: 'claude-sonnet-4-20250514',
+          model: process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-5-5',
           max_tokens: 1024,
           system: VIVI_SYSTEM_PROMPT,
           tools,

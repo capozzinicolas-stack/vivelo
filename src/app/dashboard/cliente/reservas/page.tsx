@@ -36,10 +36,16 @@ export default function ClienteReservasPage() {
     getBookingsByClient(user.id).then(setBookings).finally(() => setLoading(false));
   }, [user]);
 
-  const filtered = tab === 'all' ? bookings : bookings.filter((b) => b.status === tab);
+  const filtered = useMemo(
+    () => (tab === 'all' ? bookings : bookings.filter((b) => b.status === tab)),
+    [tab, bookings]
+  );
 
   // Cart items filtered the same way (cart items always show on "all" and "pending" tabs)
-  const filteredCartItems = (tab === 'all' || tab === 'pending') ? cartItems : [];
+  const filteredCartItems = useMemo(
+    () => ((tab === 'all' || tab === 'pending') ? cartItems : []),
+    [tab, cartItems]
+  );
 
   // Group by event name (bookings + cart items)
   const groupedByEvent = useMemo(() => {

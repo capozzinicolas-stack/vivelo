@@ -12,6 +12,13 @@ export async function POST(request: NextRequest) {
     const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
     const isMock = process.env.NODE_ENV === 'development' && (!secretKey || secretKey === 'sk_test_placeholder');
 
+    // En produccion, sin secreto de firma NO se acepta el evento: responder 500 hace
+    // que Stripe reintente en vez de darlo por entregado (REACTIVACION.md F2).
+    if (process.env.NODE_ENV === 'production' && (!webhookSecret || !secretKey)) {
+      console.error('[Stripe Webhook] STRIPE_WEBHOOK_SECRET/STRIPE_SECRET_KEY faltante en produccion');
+      return NextResponse.json({ error: 'Webhook no configurado' }, { status: 500 });
+    }
+
     if (isMock || !webhookSecret) {
       console.log('[Stripe Webhook Mock] Evento recibido');
       return NextResponse.json({ received: true, mock: true });
@@ -30,19 +37,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Firma invalida' }, { status: 400 });
     }
 
-    // Idempotency check: skip already-processed events
+    // Idempotencia (F13): reclamar el evento ANTES de procesarlo. El PK de
+    // stripe_webhook_events hace que dos entregas concurrentes del mismo evento
+    // no se procesen dos veces. Si el procesamiento falla, se libera el claim y
+    // se responde 500 para que Stripe reintente.
     const supabaseAdmin = createAdminSupabaseClient();
-    const { data: existingEvent } = await supabaseAdmin
+    const { error: claimErr } = await supabaseAdmin
       .from('stripe_webhook_events')
-      .select('id')
-      .eq('id', event.id)
-      .single();
+      .insert({
+        id: event.id,
+        event_type: event.type,
+        processed_at: new Date().toISOString(),
+      });
 
-    if (existingEvent) {
-      console.log(`[Stripe Webhook] Event ${event.id} already processed, skipping`);
-      return NextResponse.json({ received: true, duplicate: true });
+    if (claimErr) {
+      if (claimErr.code === '23505') {
+        console.log(`[Stripe Webhook] Event ${event.id} already processed, skipping`);
+        return NextResponse.json({ received: true, duplicate: true });
+      }
+      console.error('[Stripe Webhook] No se pudo registrar el evento:', claimErr);
+      return NextResponse.json({ error: 'Error registrando evento' }, { status: 500 });
     }
 
+    try {
     switch (event.type) {
       // ─── AUTH: Card authorized, PI awaiting capture ─────────────────
       case 'payment_intent.amount_capturable_updated': {
@@ -315,6 +332,42 @@ export async function POST(request: NextRequest) {
 
           console.log(`[Stripe] Rejected ${rejectedBookings?.length || 0} pending bookings for cancelled PI`);
 
+          // F5: si el PI se cancelo (p.ej. la autorizacion vencio a los 7 dias porque la
+          // captura fallo) con bookings ya confirmados, ese dinero nunca se cobrara.
+          // No dejar al proveedor trabajando sin pago: cancelar y avisar.
+          const { data: orphanedConfirmed } = await supabaseAdmin
+            .from('bookings')
+            .update({
+              status: 'cancelled',
+              cancelled_at: new Date().toISOString(),
+              refund_amount: 0,
+              refund_percent: 0,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('order_id', orderId)
+            .in('status', ['confirmed', 'in_progress'])
+            .select('id, provider_id');
+
+          if (orphanedConfirmed && orphanedConfirmed.length > 0) {
+            console.error(
+              `[Stripe] ALERTA: PI ${pi.id} cancelado sin cobrar con ${orphanedConfirmed.length} bookings confirmados ` +
+              `(${orphanedConfirmed.map(b => b.id).join(', ')}). Se cancelaron; revisar con proveedor y cliente.`
+            );
+            try {
+              await supabaseAdmin.from('notifications').insert(
+                orphanedConfirmed.map(b => ({
+                  recipient_id: b.provider_id,
+                  type: 'system',
+                  title: 'Reserva cancelada: el pago no se pudo cobrar',
+                  message: 'El cobro de esta reserva no se completo y fue cancelada. No realices el servicio; el equipo de Vivelo te contactara.',
+                  link: '/dashboard/proveedor/reservas',
+                }))
+              );
+            } catch (notifyErr) {
+              console.error('[Stripe] No se pudo notificar cancelacion sin cobro:', notifyErr);
+            }
+          }
+
           // Mark order as cancelled
           await supabaseAdmin
             .from('orders')
@@ -352,17 +405,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Record processed event for idempotency
-    try {
-      await supabaseAdmin
-        .from('stripe_webhook_events')
-        .insert({
-          id: event.id,
-          event_type: event.type,
-          processed_at: new Date().toISOString(),
-        });
-    } catch (recordErr) {
-      console.error('[Stripe Webhook] Failed to record event:', recordErr);
+    } catch (processErr) {
+      console.error(`[Stripe Webhook] Error procesando ${event.id}, liberando claim:`, processErr);
+      await supabaseAdmin.from('stripe_webhook_events').delete().eq('id', event.id);
+      return NextResponse.json({ error: 'Error procesando webhook' }, { status: 500 });
     }
 
     return NextResponse.json({ received: true });

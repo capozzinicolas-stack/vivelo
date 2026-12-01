@@ -1,8 +1,14 @@
 import { createClient } from './client';
 import { generateSlug } from '@/lib/slug';
+import { PROFILE_SAFE_COLUMNS } from './profile-columns';
 import type { Service, Booking, Profile, Extra, SubBooking, ServiceCategory, ServiceSubcategory, ServiceStatus, BookingStatus, BankingStatus, UserRole, VendorCalendarBlock, AvailabilityCheckResult, GoogleCalendarConnection, FeaturedPlacement, FeaturedSection, Campaign, CampaignStatus, CampaignSubscription, Notification, NotificationType, BlogPost, BlogPostLink, BlogStatus, FeaturedProvider, Review, ShowcaseItem, SiteBanner, Order, OrderStatus, CancellationPolicy, CancellationRule, CatalogCategory, CatalogSubcategory, CatalogZone, CategoryFieldDefinition, ServiceAdminComment } from '@/types/database';
 
-const isMockMode = () => process.env.NEXT_PUBLIC_SUPABASE_URL?.includes('placeholder') ?? true;
+const isMockMode = () => {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  // En produccion nunca caer a mock por una env var faltante (falla ruidosa). Ver REACTIVACION.md F2.
+  if (!url) return process.env.NODE_ENV !== 'production';
+  return url.includes('placeholder');
+};
 
 // ─── SERVICES ───────────────────────────────────────────────
 
@@ -33,7 +39,7 @@ export async function getServices(filters?: {
   const supabase = createClient();
 
   // Try full join first
-  let query = supabase.from('services').select('*, extras(*), provider:profiles!provider_id(*)');
+  let query = supabase.from('services').select(`*, extras(*), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})`);
   if (filters?.category) query = query.eq('category', filters.category);
   if (filters?.status) query = query.eq('status', filters.status);
   else query = query.eq('status', 'active');
@@ -66,8 +72,8 @@ export async function getServices(filters?: {
   let providersMap: Record<string, Profile> = {};
   if (providerIds.length > 0) {
     try {
-      const { data: profiles } = await supabase.from('profiles').select('*').in('id', providerIds);
-      if (profiles) providersMap = Object.fromEntries(profiles.map(p => [p.id, p]));
+      const { data: profiles } = await supabase.from('profiles').select(PROFILE_SAFE_COLUMNS).in('id', providerIds);
+      if (profiles) providersMap = Object.fromEntries((profiles as unknown as Profile[]).map(p => [p.id, p]));
     } catch { /* ignore */ }
   }
   return (fallback || []).map((s) => ({ ...s, extras: [], provider: providersMap[s.provider_id] || null })) as unknown as Service[];
@@ -89,7 +95,7 @@ export async function getServiceById(id: string): Promise<Service | null> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, extras(*), provider:profiles!provider_id(*), cancellation_policy:cancellation_policies(*)')
+    .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}), cancellation_policy:cancellation_policies(*)`)
     .eq('id', id)
     .single();
   if (!error) return data;
@@ -108,7 +114,7 @@ export async function getServiceById(id: string): Promise<Service | null> {
   // Try to fetch provider separately
   let provider = null;
   try {
-    const { data: p } = await supabase.from('profiles').select('*').eq('id', fallback.provider_id).single();
+    const { data: p } = await supabase.from('profiles').select(PROFILE_SAFE_COLUMNS).eq('id', fallback.provider_id).single();
     if (p) provider = p;
   } catch { /* ignore */ }
   return { ...fallback, extras: [], provider } as unknown as Service;
@@ -732,7 +738,7 @@ export async function getBookingsByClient(clientId: string): Promise<Booking[]> 
   const supabase = createClient();
   const { data, error } = await supabase
     .from('bookings')
-    .select('*, service:services(*), provider:profiles!provider_id(*), sub_bookings(*)')
+    .select(`*, service:services(*), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .eq('client_id', clientId)
     .order('created_at', { ascending: false });
   if (!error) return data || [];
@@ -741,7 +747,7 @@ export async function getBookingsByClient(clientId: string): Promise<Booking[]> 
   console.warn('[getBookingsByClient] sub_bookings join failed, retrying:', error.message);
   const { data: fb, error: e2 } = await supabase
     .from('bookings')
-    .select('*, service:services(*), provider:profiles!provider_id(*)')
+    .select(`*, service:services(*), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})`)
     .eq('client_id', clientId)
     .order('created_at', { ascending: false });
   if (e2) throw new Error(`Error cargando reservas: ${e2.message}`);
@@ -765,7 +771,7 @@ export async function getBookingsByProvider(providerId: string): Promise<Booking
   const supabase = createClient();
   const { data, error } = await supabase
     .from('bookings')
-    .select('*, service:services(*), client:profiles!client_id(*), sub_bookings(*)')
+    .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .eq('provider_id', providerId)
     .order('created_at', { ascending: false });
   if (!error) return data || [];
@@ -773,7 +779,7 @@ export async function getBookingsByProvider(providerId: string): Promise<Booking
   console.warn('[getBookingsByProvider] sub_bookings join failed, retrying:', error.message);
   const { data: fb, error: e2 } = await supabase
     .from('bookings')
-    .select('*, service:services(*), client:profiles!client_id(*)')
+    .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS})`)
     .eq('provider_id', providerId)
     .order('created_at', { ascending: false });
   if (e2) throw new Error(`Error cargando reservas: ${e2.message}`);
@@ -792,7 +798,7 @@ export async function getBookingById(id: string): Promise<Booking | null> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from('bookings')
-    .select('*, service:services(*), client:profiles!client_id(*), provider:profiles!provider_id(*), sub_bookings(*)')
+    .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .eq('id', id)
     .single();
   if (!error) return data;
@@ -800,7 +806,7 @@ export async function getBookingById(id: string): Promise<Booking | null> {
   console.warn('[getBookingById] sub_bookings join failed, retrying:', error.message);
   const { data: fb, error: e2 } = await supabase
     .from('bookings')
-    .select('*, service:services(*), client:profiles!client_id(*), provider:profiles!provider_id(*)')
+    .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})`)
     .eq('id', id)
     .single();
   if (e2) throw new Error(`Error cargando reserva: ${e2.message}`);
@@ -851,14 +857,14 @@ export async function getAllBookings(): Promise<Booking[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from('bookings')
-    .select('*, service:services(*), client:profiles!client_id(*), provider:profiles!provider_id(*), sub_bookings(*)')
+    .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .order('created_at', { ascending: false });
   if (!error) return data || [];
 
   console.warn('[getAllBookings] sub_bookings join failed, retrying:', error.message);
   const { data: fb, error: e2 } = await supabase
     .from('bookings')
-    .select('*, service:services(*), client:profiles!client_id(*), provider:profiles!provider_id(*)')
+    .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})`)
     .order('created_at', { ascending: false });
   if (e2) throw new Error(`Error cargando reservas: ${e2.message}`);
   return (fb || []).map(b => ({ ...b, sub_bookings: [] }));
@@ -888,12 +894,12 @@ export async function getProfileById(id: string): Promise<Profile | null> {
   }
 
   const supabase = createClient();
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', id).single();
+  const { data, error } = await supabase.from('profiles').select(PROFILE_SAFE_COLUMNS).eq('id', id).single();
   if (error) {
     console.warn('[getProfileById] Failed:', error.message);
     return null;
   }
-  return data;
+  return data as unknown as Profile;
 }
 
 // ─── ADMIN: Profile Actions ─────────────────────────────────
@@ -1000,7 +1006,7 @@ export async function getAllServices(): Promise<Service[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, extras(*), provider:profiles!provider_id(*)')
+    .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})`)
     .order('created_at', { ascending: false });
   if (!error) return data || [];
 
@@ -1570,15 +1576,11 @@ export async function getProvidersPendingBanking(): Promise<Profile[]> {
     return mockUsers.filter(u => u.role === 'provider' && u.banking_status === 'pending_review');
   }
 
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('role', 'provider')
-    .eq('banking_status', 'pending_review')
-    .order('updated_at', { ascending: false });
-  if (error) throw error;
-  return data || [];
+  // Datos bancarios solo via service-role (migracion 00126)
+  const res = await fetch('/api/admin/providers/banking-pending');
+  if (!res.ok) throw new Error('Error al cargar datos bancarios pendientes');
+  const json = await res.json();
+  return (json.providers || []) as Profile[];
 }
 
 // ─── FEATURED PLACEMENTS ────────────────────────────────────
@@ -1598,7 +1600,7 @@ export async function getFeaturedPlacements(section?: FeaturedSection): Promise<
   const supabase = createClient();
   let query = supabase
     .from('featured_placements')
-    .select('*, service:services(*, provider:profiles!provider_id(*))')
+    .select(`*, service:services(*, provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}))`)
     .lte('start_date', new Date().toISOString())
     .gte('end_date', new Date().toISOString())
     .order('position', { ascending: true });
@@ -1623,7 +1625,7 @@ export async function getAllFeaturedPlacements(): Promise<FeaturedPlacement[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from('featured_placements')
-    .select('*, service:services(*, provider:profiles!provider_id(*))')
+    .select(`*, service:services(*, provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}))`)
     .order('position', { ascending: true });
   if (error) {
     console.warn('[getAllFeaturedPlacements] Query failed:', error.message);
@@ -1917,7 +1919,7 @@ export async function getReviewsByService(serviceId: string): Promise<Review[]> 
   const supabase = createClient();
   const { data, error } = await supabase
     .from('reviews')
-    .select('*, client:profiles!client_id(*)')
+    .select(`*, client:profiles!client_id(${PROFILE_SAFE_COLUMNS})`)
     .eq('service_id', serviceId)
     .eq('status', 'approved')
     .order('created_at', { ascending: false });
@@ -1955,7 +1957,7 @@ export async function getRelatedServices(categoryIds: string[], excludeIds: stri
   const supabase = createClient();
   const { data, error } = await supabase
     .from('services')
-    .select('*, provider:profiles!provider_id(*)')
+    .select(`*, provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})`)
     .in('category', categoryIds)
     .not('id', 'in', `(${excludeIds.join(',')})`)
     .eq('status', 'active')
@@ -1999,7 +2001,7 @@ export async function getActiveCampaignsWithServices(): Promise<(Campaign & { su
   const supabase = createClient();
   const { data, error } = await supabase
     .from('campaigns')
-    .select('*, subscriptions:campaign_subscriptions(*, service:services(*, provider:profiles!provider_id(*)))')
+    .select(`*, subscriptions:campaign_subscriptions(*, service:services(*, provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})))`)
     .eq('status', 'active')
     .lte('start_date', now)
     .gte('end_date', now)
@@ -2370,7 +2372,7 @@ export async function getActiveFeaturedProviders(): Promise<FeaturedProvider[]> 
   const supabase = createClient();
   const { data, error } = await supabase
     .from('featured_providers')
-    .select('*, provider:profiles(*)')
+    .select(`*, provider:profiles(${PROFILE_SAFE_COLUMNS})`)
     .lte('start_date', new Date().toISOString())
     .gte('end_date', new Date().toISOString())
     .order('position', { ascending: true });
@@ -2391,7 +2393,7 @@ export async function getAllFeaturedProviders(): Promise<FeaturedProvider[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from('featured_providers')
-    .select('*, provider:profiles(*)')
+    .select(`*, provider:profiles(${PROFILE_SAFE_COLUMNS})`)
     .order('position', { ascending: true });
   if (error) {
     console.warn('[getAllFeaturedProviders] Query failed:', error.message);

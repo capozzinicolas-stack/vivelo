@@ -3,6 +3,7 @@
  * 25 event types, cache-based template resolution, fire-and-forget convenience functions.
  */
 
+import { waitUntil } from '@vercel/functions';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import {
   isMockMirlo,
@@ -74,6 +75,19 @@ function formatPhoneE164(phone: string): string {
 
 // ─── Core send function ───────────────────────────────────────
 
+/**
+ * Mantiene viva la funcion serverless hasta que termine el envio.
+ * Sin esto, Vercel congela la funcion al responder y el WhatsApp se pierde
+ * (por eso en prod solo existian registros de provider_welcome).
+ */
+function keepAlive(p: Promise<unknown>): void {
+  try {
+    waitUntil(p);
+  } catch {
+    // Fuera de Vercel (dev local) waitUntil no aplica; la promesa sigue su curso
+  }
+}
+
 export async function sendWhatsAppEvent(params: {
   eventType: WaEventType;
   recipientId: string | null;
@@ -126,8 +140,8 @@ export async function sendWhatsAppEvent(params: {
   try {
     const result = await mirloSendTemplate(phone, metaTemplateId, components);
 
-    // Log success
-    await supabase.from('whatsapp_events').insert({
+    // Log success (revisar error: un insert fallido antes se perdia en silencio)
+    const { error: logError } = await supabase.from('whatsapp_events').insert({
       event_type: eventType,
       profile_id: recipientId,
       phone,
@@ -138,6 +152,7 @@ export async function sendWhatsAppEvent(params: {
       booking_id: bookingId || null,
       service_id: serviceId || null,
     });
+    if (logError) console.error(`[WhatsApp] No se pudo registrar ${eventType} en whatsapp_events:`, logError.message);
 
     console.log(`[WhatsApp] ${eventType} sent to ${recipientName} (${phone}), mirlo_id=${result.id}`);
     return { success: true, messageId: result.id };
@@ -155,7 +170,10 @@ export async function sendWhatsAppEvent(params: {
       error_message: error instanceof Error ? error.message : 'Unknown error',
       booking_id: bookingId || null,
       service_id: serviceId || null,
-    }).then(() => {}, () => {});
+    }).then(
+      ({ error: logError }) => { if (logError) console.error(`[WhatsApp] No se pudo registrar fallo de ${eventType}:`, logError.message); },
+      () => {},
+    );
 
     return { success: false };
   }
@@ -171,7 +189,7 @@ export function waProviderWelcome(data: {
   providerName: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_welcome',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -181,7 +199,7 @@ export function waProviderWelcome(data: {
     headerVariables: {
       nombre: data.providerName,
     },
-  }).catch(err => console.error('[WhatsApp] provider_welcome error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_welcome error:', err)));
 }
 
 export function waProviderServiceApproved(data: {
@@ -192,7 +210,7 @@ export function waProviderServiceApproved(data: {
   serviceId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_service_approved',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -203,7 +221,7 @@ export function waProviderServiceApproved(data: {
       link: 'https://solovivelo.com/dashboard/proveedor/servicios',
     },
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_service_approved error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_service_approved error:', err)));
 }
 
 export function waProviderServiceRejected(data: {
@@ -215,7 +233,7 @@ export function waProviderServiceRejected(data: {
   reason: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_service_rejected',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -227,7 +245,7 @@ export function waProviderServiceRejected(data: {
       link: 'https://solovivelo.com/dashboard/proveedor/servicios',
     },
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_service_rejected error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_service_rejected error:', err)));
 }
 
 export function waProviderServiceNeedsRevision(data: {
@@ -239,7 +257,7 @@ export function waProviderServiceNeedsRevision(data: {
   notes: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_service_needs_revision',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -251,7 +269,7 @@ export function waProviderServiceNeedsRevision(data: {
       link: 'https://solovivelo.com/dashboard/proveedor/servicios',
     },
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_service_needs_revision error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_service_needs_revision error:', err)));
 }
 
 export function waProviderNewBooking(data: {
@@ -265,7 +283,7 @@ export function waProviderNewBooking(data: {
   bookingId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_new_booking',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -279,7 +297,7 @@ export function waProviderNewBooking(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_new_booking error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_new_booking error:', err)));
 }
 
 export function waProviderBookingCancelled(data: {
@@ -293,7 +311,7 @@ export function waProviderBookingCancelled(data: {
   bookingId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_booking_cancelled',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -306,7 +324,7 @@ export function waProviderBookingCancelled(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_cancelled error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_booking_cancelled error:', err)));
 }
 
 export function waProviderEventReminder(data: {
@@ -321,7 +339,7 @@ export function waProviderEventReminder(data: {
   bookingId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_event_reminder',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -335,7 +353,7 @@ export function waProviderEventReminder(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_event_reminder error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_event_reminder error:', err)));
 }
 
 export function waProviderStartCode(data: {
@@ -348,7 +366,7 @@ export function waProviderStartCode(data: {
   bookingId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_start_code',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -360,7 +378,7 @@ export function waProviderStartCode(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_start_code error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_start_code error:', err)));
 }
 
 export function waProviderBookingCompleted(data: {
@@ -373,7 +391,7 @@ export function waProviderBookingCompleted(data: {
   bookingId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_booking_completed',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -385,7 +403,7 @@ export function waProviderBookingCompleted(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_completed error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_booking_completed error:', err)));
 }
 
 export function waProviderNewReview(data: {
@@ -397,7 +415,7 @@ export function waProviderNewReview(data: {
   rating: number;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_new_review',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -409,7 +427,7 @@ export function waProviderNewReview(data: {
       link: 'https://solovivelo.com/dashboard/proveedor/servicios',
     },
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_new_review error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_new_review error:', err)));
 }
 
 export function waProviderFiscalApproved(data: {
@@ -418,7 +436,7 @@ export function waProviderFiscalApproved(data: {
   providerName: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_fiscal_approved',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -426,7 +444,7 @@ export function waProviderFiscalApproved(data: {
     variables: {
       nombre: data.providerName,
     },
-  }).catch(err => console.error('[WhatsApp] provider_fiscal_approved error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_fiscal_approved error:', err)));
 }
 
 export function waProviderFiscalRejected(data: {
@@ -436,7 +454,7 @@ export function waProviderFiscalRejected(data: {
   reason: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_fiscal_rejected',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -445,7 +463,7 @@ export function waProviderFiscalRejected(data: {
       nombre: data.providerName,
       motivo: data.reason,
     },
-  }).catch(err => console.error('[WhatsApp] provider_fiscal_rejected error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_fiscal_rejected error:', err)));
 }
 
 export function waProviderBankingApproved(data: {
@@ -454,7 +472,7 @@ export function waProviderBankingApproved(data: {
   providerName: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_banking_approved',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -462,7 +480,7 @@ export function waProviderBankingApproved(data: {
     variables: {
       nombre: data.providerName,
     },
-  }).catch(err => console.error('[WhatsApp] provider_banking_approved error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_banking_approved error:', err)));
 }
 
 export function waProviderBankingRejected(data: {
@@ -472,7 +490,7 @@ export function waProviderBankingRejected(data: {
   reason: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_banking_rejected',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -481,7 +499,7 @@ export function waProviderBankingRejected(data: {
       nombre: data.providerName,
       motivo: data.reason,
     },
-  }).catch(err => console.error('[WhatsApp] provider_banking_rejected error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_banking_rejected error:', err)));
 }
 
 export function waProviderAdminComment(data: {
@@ -493,7 +511,7 @@ export function waProviderAdminComment(data: {
   category: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_admin_comment',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -505,7 +523,7 @@ export function waProviderAdminComment(data: {
       link: 'https://solovivelo.com/dashboard/proveedor/servicios',
     },
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_admin_comment error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_admin_comment error:', err)));
 }
 
 export function waProviderBookingRejected(data: {
@@ -518,7 +536,7 @@ export function waProviderBookingRejected(data: {
   bookingId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_booking_rejected',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -530,7 +548,7 @@ export function waProviderBookingRejected(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_rejected error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_booking_rejected error:', err)));
 }
 
 // Client events
@@ -541,7 +559,7 @@ export function waClientWelcome(data: {
   clientName: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_welcome',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -550,7 +568,7 @@ export function waClientWelcome(data: {
       nombre: data.clientName,
       link: 'https://solovivelo.com',
     },
-  }).catch(err => console.error('[WhatsApp] client_welcome error:', err));
+  }).catch(err => console.error('[WhatsApp] client_welcome error:', err)));
 }
 
 export function waClientBookingConfirmed(data: {
@@ -565,7 +583,7 @@ export function waClientBookingConfirmed(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_booking_confirmed',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -580,7 +598,7 @@ export function waClientBookingConfirmed(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_confirmed error:', err));
+  }).catch(err => console.error('[WhatsApp] client_booking_confirmed error:', err)));
 }
 
 export function waClientBookingCancelled(data: {
@@ -594,7 +612,7 @@ export function waClientBookingCancelled(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_booking_cancelled',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -608,7 +626,7 @@ export function waClientBookingCancelled(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_cancelled error:', err));
+  }).catch(err => console.error('[WhatsApp] client_booking_cancelled error:', err)));
 }
 
 export function waClientEventReminder(data: {
@@ -623,7 +641,7 @@ export function waClientEventReminder(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_event_reminder',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -638,7 +656,7 @@ export function waClientEventReminder(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_event_reminder error:', err));
+  }).catch(err => console.error('[WhatsApp] client_event_reminder error:', err)));
 }
 
 export function waClientVerificationCodes(data: {
@@ -652,7 +670,7 @@ export function waClientVerificationCodes(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_verification_codes',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -665,7 +683,7 @@ export function waClientVerificationCodes(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_verification_codes error:', err));
+  }).catch(err => console.error('[WhatsApp] client_verification_codes error:', err)));
 }
 
 export function waClientBookingCompleted(data: {
@@ -677,7 +695,7 @@ export function waClientBookingCompleted(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_booking_completed',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -689,7 +707,7 @@ export function waClientBookingCompleted(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_completed error:', err));
+  }).catch(err => console.error('[WhatsApp] client_booking_completed error:', err)));
 }
 
 export function waClientEventStarted(data: {
@@ -701,7 +719,7 @@ export function waClientEventStarted(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_event_started',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -712,7 +730,7 @@ export function waClientEventStarted(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_event_started error:', err));
+  }).catch(err => console.error('[WhatsApp] client_event_started error:', err)));
 }
 
 export function waClientBookingRejected(data: {
@@ -724,7 +742,7 @@ export function waClientBookingRejected(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_booking_rejected',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -736,7 +754,7 @@ export function waClientBookingRejected(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_rejected error:', err));
+  }).catch(err => console.error('[WhatsApp] client_booking_rejected error:', err)));
 }
 
 // New auth & capture events
@@ -749,7 +767,7 @@ export function waClientPaymentAuthorized(data: {
   total: number;
 }) {
   if (!data.clientPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'client_payment_authorized',
     recipientId: data.clientId,
     recipientPhone: data.clientPhone,
@@ -759,7 +777,7 @@ export function waClientPaymentAuthorized(data: {
       monto: `$${data.total.toLocaleString()} MXN`,
       link: 'https://solovivelo.com/dashboard/cliente/reservas',
     },
-  }).catch(err => console.error('[WhatsApp] client_payment_authorized error:', err));
+  }).catch(err => console.error('[WhatsApp] client_payment_authorized error:', err)));
 }
 
 export function waProviderBookingAccepted(data: {
@@ -773,7 +791,7 @@ export function waProviderBookingAccepted(data: {
   bookingId: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_booking_accepted',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -787,7 +805,7 @@ export function waProviderBookingAccepted(data: {
     },
     bookingId: data.bookingId,
     serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_accepted error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_booking_accepted error:', err)));
 }
 
 // Provider onboarding nudge
@@ -798,7 +816,7 @@ export function waProviderNoServiceReminder(data: {
   providerName: string;
 }) {
   if (!data.providerPhone) return;
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'provider_no_service_reminder',
     recipientId: data.providerId,
     recipientPhone: data.providerPhone,
@@ -807,7 +825,7 @@ export function waProviderNoServiceReminder(data: {
       nombre: data.providerName,
       link: 'https://solovivelo.com/dashboard/proveedor/servicios/nuevo',
     },
-  }).catch(err => console.error('[WhatsApp] provider_no_service_reminder error:', err));
+  }).catch(err => console.error('[WhatsApp] provider_no_service_reminder error:', err)));
 }
 
 // Admin events
@@ -819,7 +837,7 @@ export function waAdminManual(data: {
   message: string;
   link?: string;
 }) {
-  sendWhatsAppEvent({
+  keepAlive(sendWhatsAppEvent({
     eventType: 'admin_manual',
     recipientId: data.recipientId,
     recipientPhone: data.phone,
@@ -829,5 +847,5 @@ export function waAdminManual(data: {
       mensaje: data.message,
       link: data.link || 'https://solovivelo.com',
     },
-  }).catch(err => console.error('[WhatsApp] admin_manual error:', err));
+  }).catch(err => console.error('[WhatsApp] admin_manual error:', err)));
 }

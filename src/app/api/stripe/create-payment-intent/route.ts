@@ -1,8 +1,63 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isStripeMock } from '@/lib/stripe-mode';
 import Stripe from 'stripe';
 import { requireAuth, isAuthError } from '@/lib/auth/api-auth';
 import { validateBody, CreatePaymentIntentSchema } from '@/lib/validations/api-schemas';
 import { MIN_BOOKING_ADVANCE_HOURS } from '@/lib/constants';
+import { mexicoCityDateTime } from '@/lib/timezone';
+import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { computeExpectedBookingTotal, isUnderpriced, AMOUNT_TOLERANCE_MXN } from '@/lib/payment-amount';
+
+/**
+ * Suma los totales de los bookings de la orden tras verificar cada uno contra
+ * los precios actuales del servicio/extras/campana. Usa service-role para leer
+ * servicios aunque esten pausados (y detectarlo).
+ */
+async function computeServerAmount(
+  orderId: string | undefined,
+  bookingId: string | undefined,
+): Promise<{ amount: number } | { error: string }> {
+  const admin = createAdminSupabaseClient();
+  let query = admin
+    .from('bookings')
+    .select('id, service_id, guest_count, event_hours, total, selected_extras, campaign_id, status')
+    .neq('status', 'cancelled')
+    .neq('status', 'rejected');
+  query = orderId ? query.eq('order_id', orderId) : query.eq('id', bookingId!);
+  const { data: bookings, error } = await query;
+  if (error || !bookings || bookings.length === 0) {
+    return { error: 'No se encontraron reservas para esta orden.' };
+  }
+
+  let amount = 0;
+  for (const b of bookings) {
+    const [{ data: service }, { data: extras }] = await Promise.all([
+      admin.from('services').select('base_price, price_unit, status').eq('id', b.service_id).single(),
+      admin.from('extras').select('id, price').eq('service_id', b.service_id),
+    ]);
+    if (!service || service.status !== 'active') {
+      return { error: 'Uno de los servicios ya no esta disponible. Actualiza tu carrito.' };
+    }
+
+    let discountPct = 0;
+    if (b.campaign_id) {
+      const { data: campaign } = await admin.from('campaigns').select('discount_pct').eq('id', b.campaign_id).maybeSingle();
+      discountPct = campaign?.discount_pct ?? 0;
+    }
+
+    const { expected, missingExtra } = computeExpectedBookingTotal(service, b, extras || [], discountPct);
+    if (missingExtra) {
+      return { error: 'Uno de los extras seleccionados ya no existe. Actualiza tu carrito.' };
+    }
+    if (isUnderpriced(Number(b.total), expected)) {
+      console.error(`[Stripe] Booking ${b.id} total=${b.total} < esperado=${expected}`);
+      return { error: 'El precio de uno de los servicios cambio. Actualiza tu carrito e intenta de nuevo.' };
+    }
+    amount += Number(b.total);
+  }
+
+  return { amount: Math.round(amount * 100) / 100 };
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,7 +68,7 @@ export async function POST(request: NextRequest) {
     if (validation.error !== null) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
-    const { bookingId, orderId, amount, metadata } = validation.data!
+    const { bookingId, orderId, amount: clientAmount, metadata } = validation.data!
 
     // Verify the order/booking belongs to this user
     const { supabase } = auth;
@@ -32,7 +87,7 @@ export async function POST(request: NextRequest) {
       if (orderBookings && orderBookings.length > 0) {
         const now = new Date();
         for (const b of orderBookings) {
-          const eventStart = new Date(`${b.event_date}T${b.start_time || '00:00'}:00`);
+          const eventStart = mexicoCityDateTime(b.event_date, b.start_time);
           const hoursUntilEvent = (eventStart.getTime() - now.getTime()) / (1000 * 60 * 60);
           if (hoursUntilEvent < MIN_BOOKING_ADVANCE_HOURS) {
             return NextResponse.json(
@@ -49,7 +104,9 @@ export async function POST(request: NextRequest) {
       //   - Verify status='active', dates in range, usage_limit not exceeded
       //   - Verify the service is still subscribed to the campaign
       //   - For provider promos, verify coupon_code matches the snapshot
-      if (order.discount_total && order.discount_total > 0) {
+      // Siempre se valida (no solo si order.discount_total > 0): el cliente controla
+      // order.discount_total, asi que no puede ser la condicion de entrada.
+      {
         const { data: bookings } = await supabase
           .from('bookings')
           .select('service_id, campaign_id, coupon_code')
@@ -103,16 +160,31 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // ── Monto calculado en servidor (nunca confiar en `amount` del body) ──
+    const serverAmount = await computeServerAmount(orderId, bookingId);
+    if ('error' in serverAmount) {
+      return NextResponse.json({ error: serverAmount.error }, { status: 400 });
+    }
+    const amount = serverAmount.amount;
+    if (Math.abs(amount - clientAmount) > AMOUNT_TOLERANCE_MXN) {
+      console.warn(`[Stripe] Monto del cliente (${clientAmount}) difiere del servidor (${amount}) ref=${orderId || bookingId}`);
+    }
+
     const amountInCents = Math.round(amount * 100);
     const refId = orderId || bookingId || 'unknown';
 
     const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
-    const isMock = !secretKey || secretKey === 'sk_test_placeholder';
+    const isMock = isStripeMock();
 
     if (isMock) {
       console.log('[Stripe] Mock mode — no secret key or placeholder');
       const fakeId = `pi_mock_${Date.now()}_${refId.slice(0, 8)}`;
       return NextResponse.json({ clientSecret: `${fakeId}_secret_mock`, paymentIntentId: fakeId });
+    }
+
+    if (!secretKey) {
+      console.error("[Stripe] STRIPE_SECRET_KEY no configurada en produccion");
+      return NextResponse.json({ error: "Pagos no disponibles temporalmente" }, { status: 503 });
     }
 
     console.log(`[Stripe] Creating PaymentIntent: amount=${amountInCents} currency=mxn ref=${refId} keyPrefix=${secretKey.substring(0, 12)}...`);

@@ -57,6 +57,10 @@ export function AddressAutocomplete({
 
   useEffect(() => { setMounted(true); }, []);
 
+  // Zona actual para el blur diferido
+  const zoneRef = useRef(zone);
+  useEffect(() => { zoneRef.current = zone; }, [zone]);
+
   // Sync external value
   useEffect(() => { setLocalValue(value); }, [value]);
 
@@ -116,24 +120,28 @@ export function AddressAutocomplete({
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const addr = e.target.value;
     setLocalValue(addr);
-    // If no Google or user is typing freely, propagate address without zone
-    if (!autocompleteRef.current || showManualZone) {
-      onChange({
-        address: addr,
-        zone: (zone as ViveloZoneSlug) || null,
-        zoneLabel: zone ? (ZONE_LABELS[zone as ViveloZoneSlug] || null) : null,
-        lat: null,
-        lng: null,
-      });
-    }
+    // Siempre propagar lo escrito. Si Google carga pero falla en runtime
+    // (p. ej. BillingNotEnabledMapError) nunca llega place_changed; sin esto la
+    // direccion se quedaba vacia y el checkout bloqueado. La zona escrita a mano
+    // solo se conserva si viene del selector manual.
+    onChange({
+      address: addr,
+      zone: showManualZone ? ((zone as ViveloZoneSlug) || null) : null,
+      zoneLabel: showManualZone && zone ? (ZONE_LABELS[zone as ViveloZoneSlug] || null) : null,
+      lat: null,
+      lng: null,
+    });
   }, [showManualZone, zone, onChange]);
 
   const handleBlur = useCallback(() => {
-    // If user typed but Google autocomplete never initialized or they didn't pick a suggestion
-    if (!autocompleteRef.current && localValue && !zone) {
-      setShowManualZone(true);
-    }
-  }, [localValue, zone]);
+    // Si escribio pero no eligio sugerencia (o Google no funciona), ofrecer zona manual.
+    // Se difiere para no ganarle al place_changed cuando eligen una sugerencia.
+    setTimeout(() => {
+      if (inputRef.current?.value && !zoneRef.current) {
+        setShowManualZone(true);
+      }
+    }, 300);
+  }, []);
 
   const handleManualZoneChange = useCallback((slug: string) => {
     const zoneSlug = slug as ViveloZoneSlug;

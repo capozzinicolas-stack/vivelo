@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isRateLimited, getClientIp } from '@/lib/rate-limit';
 import { validateBody, ValidateCouponSchema } from '@/lib/validations/api-schemas';
 import { validateCouponServer } from '@/lib/supabase/server-queries';
 
@@ -17,6 +18,10 @@ import { validateCouponServer } from '@/lib/supabase/server-queries';
  * total del item (base + extras). Aqui solo retornamos el porcentaje.
  */
 export async function POST(request: Request) {
+  // Rate limit: evita enumeracion de cupones (REACTIVACION.md F12)
+  if (isRateLimited('coupon-validate', getClientIp(request), { windowMs: 60_000, max: 10 })) {
+    return NextResponse.json({ valid: false, error: 'Demasiados intentos. Espera un minuto.' }, { status: 429 });
+  }
   const validation = await validateBody(request, ValidateCouponSchema);
   if (validation.error !== null) {
     return NextResponse.json({ valid: false, error: validation.error }, { status: 400 });

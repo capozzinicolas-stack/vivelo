@@ -118,7 +118,7 @@ export function ServiceDetailClient({ service, provider, bookingCount, activeCam
       }
       return sel;
     }));
-  }, [guests, startTime, endTime, service]);
+  }, [guests, startTime, endTime, service, isPerHour]);
 
   // Real-time availability check when date/time changes
   useEffect(() => {
@@ -177,7 +177,7 @@ export function ServiceDetailClient({ service, provider, bookingCount, activeCam
       });
 
     return () => controller.abort();
-  }, [date, startTime, endTime, service, provider]);
+  }, [date, startTime, endTime, service, provider, isPerHour]);
 
   const cat = categoryMap[service.category];
 
