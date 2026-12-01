@@ -23,7 +23,7 @@
 **Rama `fix/fragilidades-reactivacion`: hecho**
 - [x] **F1:** monto del PaymentIntent recalculado en servidor con precios actuales de servicio, extras y campaña (`src/lib/payment-amount.ts`). Tiene 8 tests.
 - [x] **F2:** en producción ya no se cae a mock (Supabase, Stripe y webhook).
-- [x] **F3:** migración `00124` con los valores faltantes de `wa_event_type`. Los inserts de `whatsapp_events` ahora loguean error. **Hay que aplicarla en prod.**
+- [x] **F3:** migración `00124` con los valores faltantes de `wa_event_type`. Los inserts de `whatsapp_events` ahora loguean error. **Aplicada en prod el 2026-11-30**; faltaba `provider_no_service_reminder`, los otros dos se habían agregado a mano.
 - [x] **F4:** limpieza de órdenes abandonadas de más de 12 h dentro del cron `expire-pending-bookings` (`src/lib/orphan-orders.ts`). También cancela los PI abiertos en Stripe.
 - [x] **F7:** rate limit y tope de caracteres en `/api/chat`. El modelo ahora sale de `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`).
 - [x] **F10:** se quitó el cron de Google Calendar de `vercel.json`.
