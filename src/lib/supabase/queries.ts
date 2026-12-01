@@ -1,6 +1,7 @@
 import { createClient } from './client';
 import { generateSlug } from '@/lib/slug';
 import { PROFILE_SAFE_COLUMNS } from './profile-columns';
+import { withProfileContacts, withBookingContacts } from './profile-contacts';
 import type { Service, Booking, Profile, Extra, SubBooking, ServiceCategory, ServiceSubcategory, ServiceStatus, BookingStatus, BankingStatus, UserRole, VendorCalendarBlock, AvailabilityCheckResult, GoogleCalendarConnection, FeaturedPlacement, FeaturedSection, Campaign, CampaignStatus, CampaignSubscription, Notification, NotificationType, BlogPost, BlogPostLink, BlogStatus, FeaturedProvider, Review, ShowcaseItem, SiteBanner, Order, OrderStatus, CancellationPolicy, CancellationRule, CatalogCategory, CatalogSubcategory, CatalogZone, CategoryFieldDefinition, ServiceAdminComment } from '@/types/database';
 
 const isMockMode = () => {
@@ -741,7 +742,7 @@ export async function getBookingsByClient(clientId: string): Promise<Booking[]> 
     .select(`*, service:services(*), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .eq('client_id', clientId)
     .order('created_at', { ascending: false });
-  if (!error) return data || [];
+  if (!error) return withBookingContacts(supabase, (data || []) as Booking[]);
 
   // Fallback without sub_bookings
   console.warn('[getBookingsByClient] sub_bookings join failed, retrying:', error.message);
@@ -751,7 +752,7 @@ export async function getBookingsByClient(clientId: string): Promise<Booking[]> 
     .eq('client_id', clientId)
     .order('created_at', { ascending: false });
   if (e2) throw new Error(`Error cargando reservas: ${e2.message}`);
-  return (fb || []).map(b => ({ ...b, sub_bookings: [] }));
+  return withBookingContacts(supabase, (fb || []).map(b => ({ ...b, sub_bookings: [] })) as Booking[]);
 }
 
 export async function getBookingsByProvider(providerId: string): Promise<Booking[]> {
@@ -774,7 +775,7 @@ export async function getBookingsByProvider(providerId: string): Promise<Booking
     .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .eq('provider_id', providerId)
     .order('created_at', { ascending: false });
-  if (!error) return data || [];
+  if (!error) return withBookingContacts(supabase, (data || []) as Booking[]);
 
   console.warn('[getBookingsByProvider] sub_bookings join failed, retrying:', error.message);
   const { data: fb, error: e2 } = await supabase
@@ -783,7 +784,7 @@ export async function getBookingsByProvider(providerId: string): Promise<Booking
     .eq('provider_id', providerId)
     .order('created_at', { ascending: false });
   if (e2) throw new Error(`Error cargando reservas: ${e2.message}`);
-  return (fb || []).map(b => ({ ...b, sub_bookings: [] }));
+  return withBookingContacts(supabase, (fb || []).map(b => ({ ...b, sub_bookings: [] })) as Booking[]);
 }
 
 export async function getBookingById(id: string): Promise<Booking | null> {
@@ -801,7 +802,7 @@ export async function getBookingById(id: string): Promise<Booking | null> {
     .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .eq('id', id)
     .single();
-  if (!error) return data;
+  if (!error) return data ? (await withBookingContacts(supabase, [data as Booking]))[0] : null;
 
   console.warn('[getBookingById] sub_bookings join failed, retrying:', error.message);
   const { data: fb, error: e2 } = await supabase
@@ -810,7 +811,7 @@ export async function getBookingById(id: string): Promise<Booking | null> {
     .eq('id', id)
     .single();
   if (e2) throw new Error(`Error cargando reserva: ${e2.message}`);
-  return fb ? { ...fb, sub_bookings: [] } : null;
+  return fb ? (await withBookingContacts(supabase, [{ ...fb, sub_bookings: [] } as Booking]))[0] : null;
 }
 
 export async function updateBookingStatus(id: string, newStatus: BookingStatus): Promise<void> {
@@ -859,7 +860,7 @@ export async function getAllBookings(): Promise<Booking[]> {
     .from('bookings')
     .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS}), sub_bookings(*)`)
     .order('created_at', { ascending: false });
-  if (!error) return data || [];
+  if (!error) return withBookingContacts(supabase, (data || []) as Booking[]);
 
   console.warn('[getAllBookings] sub_bookings join failed, retrying:', error.message);
   const { data: fb, error: e2 } = await supabase
@@ -867,7 +868,7 @@ export async function getAllBookings(): Promise<Booking[]> {
     .select(`*, service:services(*), client:profiles!client_id(${PROFILE_SAFE_COLUMNS}), provider:profiles!provider_id(${PROFILE_SAFE_COLUMNS})`)
     .order('created_at', { ascending: false });
   if (e2) throw new Error(`Error cargando reservas: ${e2.message}`);
-  return (fb || []).map(b => ({ ...b, sub_bookings: [] }));
+  return withBookingContacts(supabase, (fb || []).map(b => ({ ...b, sub_bookings: [] })) as Booking[]);
 }
 
 // ─── PROFILES (Admin) ──────────────────────────────────────
@@ -881,10 +882,11 @@ export async function getAllProfiles(): Promise<Profile[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, email, full_name, avatar_url, role, phone, company_name, bio, verified, max_concurrent_services, apply_buffers_to_all, global_buffer_before_minutes, global_buffer_after_minutes, banking_status, default_cancellation_policy_id, created_at, updated_at')
+    .select('id, full_name, avatar_url, role, company_name, bio, verified, max_concurrent_services, apply_buffers_to_all, global_buffer_before_minutes, global_buffer_after_minutes, banking_status, default_cancellation_policy_id, created_at, updated_at')
     .order('created_at', { ascending: false });
   if (error) throw error;
-  return (data || []) as unknown as Profile[];
+  // email/phone via RPC (admin ve todos)
+  return withProfileContacts(supabase, (data || []) as unknown as Profile[]);
 }
 
 export async function getProfileById(id: string): Promise<Profile | null> {
@@ -899,7 +901,8 @@ export async function getProfileById(id: string): Promise<Profile | null> {
     console.warn('[getProfileById] Failed:', error.message);
     return null;
   }
-  return data as unknown as Profile;
+  const [withContact] = await withProfileContacts(supabase, [data as unknown as Profile]);
+  return withContact;
 }
 
 // ─── ADMIN: Profile Actions ─────────────────────────────────
@@ -931,7 +934,7 @@ export async function getProvidersWithCommission(): Promise<(Profile & { service
   const supabase = createClient();
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, full_name, email, avatar_url, role, verified, company_name, commission_rate, created_at, updated_at')
+    .select('id, full_name, avatar_url, role, verified, company_name, commission_rate, created_at, updated_at')
     .eq('role', 'provider')
     .order('full_name', { ascending: true });
 
@@ -956,7 +959,8 @@ export async function getProvidersWithCommission(): Promise<(Profile & { service
     }
   }
 
-  return (data || []).map(p => ({
+  const withContacts = await withProfileContacts(supabase, (data || []) as unknown as Profile[]);
+  return withContacts.map(p => ({
     ...p,
     service_count: serviceCounts[p.id] || 0,
     services_by_category: servicesByCategory[p.id] || {},
@@ -2921,7 +2925,7 @@ export async function getServiceCommentsByService(serviceId: string): Promise<Se
   const supabase = createClient();
   const { data, error } = await supabase
     .from('service_admin_comments')
-    .select('*, admin:admin_id(id, full_name, email)')
+    .select('*, admin:admin_id(id, full_name)')
     .eq('service_id', serviceId)
     .order('created_at', { ascending: false });
   if (error) {
@@ -2936,7 +2940,7 @@ export async function getServiceCommentsByProvider(providerId: string, options?:
   const supabase = createClient();
   let query = supabase
     .from('service_admin_comments')
-    .select('*, service:service_id(id, title, slug), admin:admin_id(id, full_name, email)')
+    .select('*, service:service_id(id, title, slug), admin:admin_id(id, full_name)')
     .eq('provider_id', providerId)
     .order('created_at', { ascending: false });
   if (options?.unreadOnly) query = query.eq('is_read', false);

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { withProfileContacts } from '@/lib/supabase/profile-contacts';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,7 +56,7 @@ export default function AdminUsuariosPage() {
       const supabase = createClient();
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, email, full_name, role, verified, admin_level, created_at')
+        .select('id, full_name, role, verified, admin_level, created_at')
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -64,7 +65,7 @@ export default function AdminUsuariosPage() {
         return;
       }
 
-      setUsers((data || []) as unknown as Profile[]);
+      setUsers(await withProfileContacts(supabase, (data || []) as unknown as Profile[]));
     } catch (err) {
       console.error('[AdminUsuarios] Exception:', err);
       toast({ title: 'Error al cargar usuarios', variant: 'destructive' });

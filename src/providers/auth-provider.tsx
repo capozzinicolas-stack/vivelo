@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, useCallback, ReactNode 
 import { Profile, UserRole } from '@/types/database';
 import { mockUsers } from '@/data/mock-users';
 import { PROFILE_SAFE_COLUMNS } from '@/lib/supabase/profile-columns';
+import { fetchProfileContacts } from '@/lib/supabase/profile-contacts';
 
 interface AuthContextType {
   user: Profile | null;
@@ -31,11 +32,17 @@ async function fetchOwnProfile(
     .single();
   if (!profile) return null;
 
-  const { data: banking, error } = await supabase.rpc('get_my_banking');
+  const [{ data: banking, error }, contacts] = await Promise.all([
+    supabase.rpc('get_my_banking'),
+    fetchProfileContacts(supabase, [userId]),
+  ]);
   if (error) console.warn('[Auth] get_my_banking fallo:', error.message);
   const row = Array.isArray(banking) ? banking[0] : banking;
+  const contact = contacts.get(userId);
   return {
     ...(profile as unknown as Profile),
+    email: contact?.email ?? '',
+    phone: contact?.phone ?? null,
     rfc: row?.rfc ?? null,
     clabe: row?.clabe ?? null,
     bank_document_url: row?.bank_document_url ?? null,
