@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Users, Package, CalendarCheck, DollarSign, Loader2, ArrowRight } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { withProfileContacts } from '@/lib/supabase/profile-contacts';
 
 const PAGE_SIZE = 10;
 
@@ -161,7 +162,7 @@ export default function AdminDashboard() {
 
     const [dataRes, countRes] = await Promise.all([
       supabase.from('profiles')
-        .select('id, full_name, email, role, created_at')
+        .select('id, full_name, role, created_at')
         .gte('created_at', range.start).lte('created_at', range.end)
         .order('created_at', { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1),
@@ -169,7 +170,7 @@ export default function AdminDashboard() {
         .gte('created_at', range.start).lte('created_at', range.end),
     ]);
 
-    setUsers((dataRes.data || []) as UserRow[]);
+    setUsers(await withProfileContacts(supabase, (dataRes.data || []) as UserRow[]));
     setUsersTotal(countRes.count ?? 0);
   }, []);
 

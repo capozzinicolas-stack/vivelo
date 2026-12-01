@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuthContext } from '@/providers/auth-provider';
 import { createClient } from '@/lib/supabase/client';
+import { withProfileContacts } from '@/lib/supabase/profile-contacts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -80,9 +81,9 @@ export default function ProveedorReferidosPage() {
     if (referredIds.length > 0) {
       const { data: profs } = await supabase
         .from('profiles')
-        .select('id, full_name, email')
+        .select('id, full_name')
         .in('id', referredIds);
-      referredProfiles = (profs || []) as ReferredProviderInfo[];
+      referredProfiles = await withProfileContacts(supabase, (profs || []) as ReferredProviderInfo[]);
     }
     const profileMap = new Map(referredProfiles.map(p => [p.id, p]));
     setRewards(
