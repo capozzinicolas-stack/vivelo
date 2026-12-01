@@ -36,7 +36,7 @@
 - [x] **F5:** liquidación del PI centralizada en `src/lib/order-settlement.ts` (accept, reject y cron usan la misma función, con idempotency keys). Si Stripe falla, la orden queda `authorized` y el cron la reintenta. El webhook `payment_intent.canceled` ahora también cancela bookings `confirmed`/`in_progress` que nunca se cobraron y avisa al proveedor. 6 tests.
 - [ ] **F6:** cron horario. Hobby solo permite crons diarios y además es de uso no comercial: hay que pasar a Pro. Al subir, cambiar `expire-pending-bookings` a `0 * * * *`.
 - [x] **F8:** baseline de migraciones (2026-11-30). Se aplicó en prod la **00031** (`marketing_events`, `utm_attribution`), que faltaba y rompía el tracker de impresiones. Se creó `supabase_migrations.schema_migrations` con las 69 versiones; `supabase migration list` muestra local = remoto. De aquí en adelante: `supabase db push --linked` aplica solo lo nuevo.
-- [ ] **F9:** cargar las llaves que faltan. Anthropic ✅ (2026-12-01). Falta `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` en Vercel (hoy llega solo por el `.env.local` de `vercel --prod`).
+- [x] **F9:** llaves. Anthropic ✅ (2026-12-01). Maps ✅: la llave va en el bundle de prod (build de Git) aunque `vercel env ls` no la lista; probablemente es variable compartida del equipo. No borrarla.
 - [ ] **F18: Stripe live a nombre de la empresa.** Hoy prod usa las llaves del sandbox "vivelo sandbox" (`acct_1T4Q8tIEnywMe8oS`) de otra persona: nadie puede pagar de verdad. **Bloqueado:** primero hay que revisar la activación de la cuenta (cuál cuenta se usa y si Stripe ya la verificó). Paso a paso:
   1. **Activar la cuenta.** En dashboard.stripe.com, decidir si se usa la cuenta de Ale o una nueva con la razón social. En *Settings → Business → Activate account* llenar: RFC de la empresa, representante legal con INE, domicilio fiscal y CLABE de la empresa para depósitos. En *Settings → Team* invitar a Nick como **Administrator**. Stripe tarda de 1 a 3 días en verificar.
   2. **Llaves live.** Apagar *Test mode* e ir a *Developers → API keys*. Copiar `pk_live_…` y `sk_live_…` y cargarlas desde `~/vivelo` (el valor se pega en la terminal, nunca en el chat):
@@ -316,7 +316,7 @@ Los ítems S del bloque crítico/alto se resuelven en ~2–3 días de trabajo.
 - Supabase Security Advisor detecto RLS apagado en `public.profiles`: `anon` podia leer, editar, borrar y truncar todos los perfiles (incl. `role`, RFC/CLABE).
 - Migracion `00125_profiles_rls_reenable.sql` aplicada en prod el 2026-12-01: `is_admin()` sin recursion, trigger de columnas privilegiadas, revoke INSERT/DELETE/TRUNCATE, RLS reactivado, `profiles_public` con `security_invoker`, `category_field_definitions` escritura solo admin. Verificado: anon lee `[]` y no puede editar.
 - [x] RFC/CLABE: migracion `00126` (privilegios por columna + RPC `get_my_banking`) aplicada 2026-12-01 tras desplegar el codigo sin `select('*')`. La CLABE tambien salia en el HTML publico de servicios (`provider:profiles(*)`); ya no. Verificado: anon recibe 42501 al pedir `clabe` o `*`.
-- [ ] Pendiente: usuarios logueados aun leen email/telefono de otros perfiles (los usan proveedores/clientes en reservas).
+- [x] Email/telefono: migracion `00127` aplicada 2026-12-01 (PR #2). SELECT directo revocado; RPC `get_profile_contacts` solo los da al propio usuario, admin, contraparte de reserva y referidos. Verificado con roles simulados: select directo bloqueado, proveedor ve a su cliente y no a otros, admin ve 25/25.
 - [ ] Pendiente: 32 warnings menores (search_path mutable en funciones, etc.).
 
 ## Prueba E2E de checkout en prod (2026-12-01)
@@ -326,4 +326,4 @@ Los ítems S del bloque crítico/alto se resuelven en ~2–3 días de trabajo.
   - WhatsApps fire-and-forget se perdian al congelarse la funcion serverless (solo existian `provider_welcome`). Fix con `waitUntil` (commit af4e1cf) — pendiente de deploy.
   - Direccion bloqueada cuando Google Places falla (BillingNotEnabledMapError). Fix en `address-autocomplete.tsx` (e16735c) — pendiente de deploy. Cuenta de facturacion de Google Cloud reabierta.
 - [ ] Las llaves de Stripe en prod son del sandbox "vivelo sandbox" (`acct_1T4Q8tIEnywMe8oS`) de otra persona. Para cobrar de verdad: cuenta verificada a nombre de la empresa, llaves live y webhook live con los 5 eventos.
-- [ ] `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` no esta en Vercel; hoy llega por el `.env.local` subido con `vercel --prod`.
+- [x] Maps: la llave si esta en el build de prod (ver F9).
