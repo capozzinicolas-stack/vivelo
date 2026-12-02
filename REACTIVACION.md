@@ -49,7 +49,7 @@
 - [x] **F14:** CI en GitHub Actions (`.github/workflows/ci.yml`): lint, tipos y tests en cada PR.
 - [x] **F17:** 0 warnings de lint. La validación de 24 h usa hora CDMX (`src/lib/timezone.ts`); además antes nunca se ejecutaba porque `start_time` viene como `HH:MM:SS` y la fecha salía inválida.
 - [x] **F15:** Next 16.4.6 + React 19 (2026-12-01). `cookies()`/`params` async (codemod), `createServerSupabaseClient` ahora es async. ESLint 9 flat config (`eslint.config.mjs`); reglas nuevas de react-hooks v7 quedan como warning (75) para limpiar después. xlsx 0.20.3 desde el CDN oficial de SheetJS, vitest 5. `npm audit`: de 4 críticas/19 altas a 0 críticas/1 alta (`glob` vía `googleapis`, solo Google Calendar, inactivo).
-  - [ ] Pendiente menor: renombrar `src/middleware.ts` → `proxy.ts` (Next 16 lo marca deprecado, sigue funcionando).
+  - [x] `src/middleware.ts` → `src/proxy.ts` (convencion de Next 16), 2026-12-01.
   - [x] 75 warnings de lint resueltos (2026-12-01); las reglas de react-hooks v7 vuelven a su nivel por defecto (error).
 
 ## 0.1 Categorías prioritarias (research 2026-11-30)
