@@ -62,11 +62,6 @@ export default function AdminServiciosPage() {
     getAllServices().then(setServices).finally(() => setLoading(false));
   }, []);
 
-  // Reset page when filters change
-  useEffect(() => {
-    setPage(1);
-  }, [tab, search, categoryFilter, zoneFilter]);
-
   const counts = useMemo(() => tabCounts(services), [services]);
   const deletionRequests = useMemo(() => services.filter(s => s.deletion_requested), [services]);
 
@@ -249,7 +244,7 @@ export default function AdminServiciosPage() {
           )}
         </div>
       </div>
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={(v) => { setTab(v); setPage(1); }}>
         <TabsList>
           {statusTabs.map((s) => (
             <TabsTrigger key={s} value={s} className="relative">
@@ -278,11 +273,11 @@ export default function AdminServiciosPage() {
             <Input
               placeholder="Buscar por titulo o proveedor..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               className="pl-9"
             />
           </div>
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+          <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1); }}>
             <SelectTrigger className="w-[180px]">
               <SelectValue placeholder="Categoria" />
             </SelectTrigger>
@@ -293,7 +288,7 @@ export default function AdminServiciosPage() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={zoneFilter} onValueChange={setZoneFilter}>
+          <Select value={zoneFilter} onValueChange={(v) => { setZoneFilter(v); setPage(1); }}>
             <SelectTrigger className="w-[180px]">
               <SelectValue placeholder="Zona" />
             </SelectTrigger>

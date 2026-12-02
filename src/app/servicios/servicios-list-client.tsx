@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ServiceFilters, defaultFilters, type Filters } from '@/components/services/service-filters';
 import { ServiceGrid } from '@/components/services/service-grid';
@@ -26,15 +26,22 @@ function ServiciosContent({ initialServices, initialSponsoredServices }: Servici
   const [services] = useState<Service[]>(initialServices);
   const [sponsoredServices] = useState<Service[]>(initialSponsoredServices);
 
-  // Sync filters when URL search params change (e.g. clicking a different category in the navbar)
-  useEffect(() => {
+  // Sync filters when URL search params change (e.g. clicking a different category in the navbar).
+  // Patron "ajustar estado durante el render" con tracking del valor previo.
+  const [prevParams, setPrevParams] = useState({ paramCat, paramSubcat, paramZone });
+  if (
+    prevParams.paramCat !== paramCat ||
+    prevParams.paramSubcat !== paramSubcat ||
+    prevParams.paramZone !== paramZone
+  ) {
+    setPrevParams({ paramCat, paramSubcat, paramZone });
     setFilters(prev => ({
       ...prev,
       category: paramCat,
       subcategory: paramSubcat,
       zone: paramZone,
     }));
-  }, [paramCat, paramSubcat, paramZone]);
+  }
 
   return (
     <div className="container mx-auto px-4 py-8">

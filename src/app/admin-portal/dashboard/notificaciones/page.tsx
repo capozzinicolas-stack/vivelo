@@ -34,20 +34,21 @@ export default function AdminNotificacionesPage() {
   const [message, setMessage] = useState('');
   const [link, setLink] = useState('');
 
-  useEffect(() => { loadData(); }, []);
-
-  async function loadData() {
-    setLoading(true);
-    try {
-      const profiles = await getAllProfiles();
-      setProviders(profiles.filter(p => p.role === 'provider'));
-      const allNotifications = await getAllNotifications();
-      setNotifications(allNotifications);
-    } catch (err) {
-      console.error('Error loading data:', err);
+  useEffect(() => {
+    // loading ya inicia en true; solo se apaga al terminar la carga
+    async function loadData() {
+      try {
+        const profiles = await getAllProfiles();
+        setProviders(profiles.filter(p => p.role === 'provider'));
+        const allNotifications = await getAllNotifications();
+        setNotifications(allNotifications);
+      } catch (err) {
+        console.error('Error loading data:', err);
+      }
+      setLoading(false);
     }
-    setLoading(false);
-  }
+    loadData();
+  }, []);
 
   async function handleSend() {
     if (!recipientId || !title || !message) return;

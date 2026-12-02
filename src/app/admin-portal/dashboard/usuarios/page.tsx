@@ -51,35 +51,36 @@ export default function AdminUsuariosPage() {
   const [generatingPassword, setGeneratingPassword] = useState(false);
   const [generatedPassword, setGeneratedPassword] = useState<string | null>(null);
 
-  const loadUsers = async () => {
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('id, full_name, role, verified, admin_level, created_at')
-        .order('created_at', { ascending: false });
+  // Cadena de promesas: los setState ocurren solo en callbacks asincronos
+  const loadUsers = () =>
+    Promise.resolve()
+      .then(async () => {
+        const supabase = createClient();
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, full_name, role, verified, admin_level, created_at')
+          .order('created_at', { ascending: false });
 
-      if (error) {
-        console.error('[AdminUsuarios] Supabase query error:', error);
-        toast({ title: 'Error al cargar usuarios', description: error.message, variant: 'destructive' });
-        return;
-      }
+        if (error) {
+          console.error('[AdminUsuarios] Supabase query error:', error);
+          toast({ title: 'Error al cargar usuarios', description: error.message, variant: 'destructive' });
+          return;
+        }
 
-      setUsers(await withProfileContacts(supabase, (data || []) as unknown as Profile[]));
-    } catch (err) {
-      console.error('[AdminUsuarios] Exception:', err);
-      toast({ title: 'Error al cargar usuarios', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  };
+        setUsers(await withProfileContacts(supabase, (data || []) as unknown as Profile[]));
+      })
+      .catch((err) => {
+        console.error('[AdminUsuarios] Exception:', err);
+        toast({ title: 'Error al cargar usuarios', variant: 'destructive' });
+      })
+      .finally(() => {
+        setLoading(false);
+      });
 
   useEffect(() => {
     loadUsers();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => { setPage(1); }, [tab]);
 
   const filtered = tab === 'all' ? users : users.filter((u) => u.role === tab);
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -248,7 +249,7 @@ export default function AdminUsuariosPage() {
           )}
         </div>
       </div>
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={(v) => { setTab(v); setPage(1); }}>
         <TabsList>{roleTabs.map((r) => <TabsTrigger key={r} value={r}>{roleLabels[r]}</TabsTrigger>)}</TabsList>
         <TabsContent value={tab} className="mt-4">
           <div className="rounded-md border overflow-x-auto">

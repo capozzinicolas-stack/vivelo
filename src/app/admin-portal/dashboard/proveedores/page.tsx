@@ -47,8 +47,6 @@ export default function AdminProveedoresPage() {
     }).finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => { setPage(1); }, [search, tab]);
-
   const filtered = search
     ? providers.filter(p =>
         p.full_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -179,7 +177,7 @@ export default function AdminProveedoresPage() {
         </div>
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={(v) => { setTab(v); setPage(1); }}>
         <TabsList>
           <TabsTrigger value="providers">
             Proveedores
@@ -221,7 +219,7 @@ export default function AdminProveedoresPage() {
               <Input
                 placeholder="Buscar proveedor..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 className="pl-9"
               />
             </div>

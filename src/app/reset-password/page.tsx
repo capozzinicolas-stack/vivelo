@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,30 +24,35 @@ function parseHashParams(hash: string): Record<string, string> {
   return params;
 }
 
+function getHashError(hash: string): string {
+  const params = parseHashParams(hash);
+  if (!params.error) return '';
+  const code = params.error_code || params.error;
+  return ERROR_MESSAGES[code] || params.error_description?.replace(/\+/g, ' ') || 'Enlace invalido.';
+}
+
+// El hash solo existe en el cliente; en SSR/hidratacion se reporta null
+const subscribeNoop = () => () => {};
+const getHashSnapshot = () => window.location.hash;
+const getHashServerSnapshot = () => null;
+
 export default function ResetPasswordPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [hashError, setHashError] = useState('');
+  const [sessionReady, setReady] = useState(false);
+  const hash = useSyncExternalStore(subscribeNoop, getHashSnapshot, getHashServerSnapshot);
+  // Sin hash en la URL: el formulario se habilita directamente
+  const ready = sessionReady || hash === '';
+  // Error from Supabase redirect
+  const hashError = hash ? getHashError(hash) : '';
 
   useEffect(() => {
-    const hash = window.location.hash;
-    if (!hash) {
-      setReady(true);
-      return;
-    }
-
-    const params = parseHashParams(hash);
-
-    // Handle error from Supabase redirect
-    if (params.error) {
-      const code = params.error_code || params.error;
-      setHashError(ERROR_MESSAGES[code] || params.error_description?.replace(/\+/g, ' ') || 'Enlace invalido.');
-      return;
-    }
+    const initialHash = window.location.hash;
+    // Sin hash o con error: no hay sesion de recuperacion que esperar
+    if (!initialHash || parseHashParams(initialHash).error) return;
 
     // If hash contains tokens, Supabase client auto-detects and sets session.
     // Listen for PASSWORD_RECOVERY event to confirm session is ready.
@@ -139,7 +144,7 @@ export default function ResetPasswordPage() {
             <CardDescription>Tu contrasena ha sido cambiada exitosamente.</CardDescription>
           </CardHeader>
           <CardFooter>
-            <Button className="w-full" onClick={() => { window.location.href = '/login'; }}>
+            <Button className="w-full" onClick={() => { window.location.assign(new URL('/login', window.location.origin)); }}>
               Ir a Iniciar Sesion
             </Button>
           </CardFooter>

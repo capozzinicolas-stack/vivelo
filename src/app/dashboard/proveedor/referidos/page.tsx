@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuthContext } from '@/providers/auth-provider';
 import { createClient } from '@/lib/supabase/client';
 import { withProfileContacts } from '@/lib/supabase/profile-contacts';
@@ -43,77 +43,79 @@ export default function ProveedorReferidosPage() {
   const [benefits, setBenefits] = useState<ProviderReferralBenefit[]>([]);
   const [earlyAdopterEndsAt, setEarlyAdopterEndsAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const loadData = useCallback(async () => {
-    if (!user) return;
-    const supabase = createClient();
-
-    // 1. Get or create referral code (case-insensitive lookup first)
-    const { data: codes } = await supabase
-      .from('referral_codes')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('is_active', true)
-      .limit(1);
-
-    if (codes && codes.length > 0) {
-      setReferralCode(codes[0] as ReferralCode);
-    } else {
-      const code = `VIVELO-${user.id.slice(0, 6).toUpperCase()}`;
-      const { data: newCode } = await supabase
-        .from('referral_codes')
-        .insert({ user_id: user.id, code })
-        .select()
-        .single();
-      if (newCode) setReferralCode(newCode as ReferralCode);
-    }
-
-    // 2. Get rewards (two-query join to avoid FK name coupling)
-    const { data: rewardData } = await supabase
-      .from('referral_rewards')
-      .select('*')
-      .eq('referrer_id', user.id)
-      .order('created_at', { ascending: false });
-
-    const baseRewards = (rewardData || []) as ReferralReward[];
-    const referredIds = baseRewards.map(r => r.referred_id).filter(Boolean);
-    let referredProfiles: ReferredProviderInfo[] = [];
-    if (referredIds.length > 0) {
-      const { data: profs } = await supabase
-        .from('profiles')
-        .select('id, full_name')
-        .in('id', referredIds);
-      referredProfiles = await withProfileContacts(supabase, (profs || []) as ReferredProviderInfo[]);
-    }
-    const profileMap = new Map(referredProfiles.map(p => [p.id, p]));
-    setRewards(
-      baseRewards.map(r => ({ ...r, referred_provider: profileMap.get(r.referred_id) || null }))
-    );
-
-    // 3. Get benefits
-    const { data: benefitData } = await supabase
-      .from('provider_referral_benefits')
-      .select('*')
-      .eq('provider_id', user.id)
-      .order('generated_at', { ascending: false });
-    setBenefits((benefitData || []) as ProviderReferralBenefit[]);
-
-    // 4. Get early_adopter_ends_at from profile
-    const { data: profileData } = await supabase
-      .from('profiles')
-      .select('early_adopter_ends_at')
-      .eq('id', user.id)
-      .single();
-    setEarlyAdopterEndsAt(
-      (profileData as { early_adopter_ends_at?: string | null } | null)?.early_adopter_ends_at || null
-    );
-
-    setLoading(false);
-  }, [user]);
+  // Momento de la carga, usado para evaluar si Early Adopter sigue vigente
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
 
   useEffect(() => {
+    const loadData = async () => {
+      if (!user) return;
+      const supabase = createClient();
+
+      // 1. Get or create referral code (case-insensitive lookup first)
+      const { data: codes } = await supabase
+        .from('referral_codes')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .limit(1);
+
+      if (codes && codes.length > 0) {
+        setReferralCode(codes[0] as ReferralCode);
+      } else {
+        const code = `VIVELO-${user.id.slice(0, 6).toUpperCase()}`;
+        const { data: newCode } = await supabase
+          .from('referral_codes')
+          .insert({ user_id: user.id, code })
+          .select()
+          .single();
+        if (newCode) setReferralCode(newCode as ReferralCode);
+      }
+
+      // 2. Get rewards (two-query join to avoid FK name coupling)
+      const { data: rewardData } = await supabase
+        .from('referral_rewards')
+        .select('*')
+        .eq('referrer_id', user.id)
+        .order('created_at', { ascending: false });
+
+      const baseRewards = (rewardData || []) as ReferralReward[];
+      const referredIds = baseRewards.map(r => r.referred_id).filter(Boolean);
+      let referredProfiles: ReferredProviderInfo[] = [];
+      if (referredIds.length > 0) {
+        const { data: profs } = await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', referredIds);
+        referredProfiles = await withProfileContacts(supabase, (profs || []) as ReferredProviderInfo[]);
+      }
+      const profileMap = new Map(referredProfiles.map(p => [p.id, p]));
+      setRewards(
+        baseRewards.map(r => ({ ...r, referred_provider: profileMap.get(r.referred_id) || null }))
+      );
+
+      // 3. Get benefits
+      const { data: benefitData } = await supabase
+        .from('provider_referral_benefits')
+        .select('*')
+        .eq('provider_id', user.id)
+        .order('generated_at', { ascending: false });
+      setBenefits((benefitData || []) as ProviderReferralBenefit[]);
+
+      // 4. Get early_adopter_ends_at from profile
+      const { data: profileData } = await supabase
+        .from('profiles')
+        .select('early_adopter_ends_at')
+        .eq('id', user.id)
+        .single();
+      setEarlyAdopterEndsAt(
+        (profileData as { early_adopter_ends_at?: string | null } | null)?.early_adopter_ends_at || null
+      );
+      setLoadedAt(Date.now());
+
+      setLoading(false);
+    };
     loadData();
-  }, [loadData]);
+  }, [user]);
 
   const handleCopyCode = () => {
     if (!referralCode) return;
@@ -180,7 +182,7 @@ export default function ProveedorReferidosPage() {
     referralsNeeded = nextMilestone - summary.active_referral_count;
   }
 
-  const isEarlyAdopter = earlyAdopterEndsAt && new Date(earlyAdopterEndsAt).getTime() > Date.now();
+  const isEarlyAdopter = earlyAdopterEndsAt && loadedAt !== null && new Date(earlyAdopterEndsAt).getTime() > loadedAt;
 
   const tierLabels: Record<0 | 1 | 2 | 3, string> = {
     0: 'Sin nivel',

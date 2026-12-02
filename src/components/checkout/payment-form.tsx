@@ -30,7 +30,7 @@ export function PaymentForm({ bookingId, amount }: PaymentFormProps) {
 
       // Mock: simulate success
       setStatus('success');
-      setTimeout(() => { window.location.href = '/dashboard/cliente/reservas'; }, 2000);
+      setTimeout(() => { window.location.assign(new URL('/dashboard/cliente/reservas', window.location.origin)); }, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al procesar pago');
       setStatus('error');

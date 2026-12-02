@@ -10,7 +10,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     if (!loading && !user) {
-      window.location.href = '/login';
+      window.location.assign(new URL('/login', window.location.origin));
     }
   }, [loading, user]);
 

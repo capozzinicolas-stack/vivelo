@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -58,34 +58,41 @@ export function PromotionFormDialog({ open, onOpenChange, services, editing, onS
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    if (editing) {
-      setInternalName(editing.internal_name || '');
-      setExternalName(editing.external_name || '');
-      setDescription(editing.description || '');
-      setDiscountPct(editing.discount_pct || 10);
-      setCouponCode(editing.coupon_code || '');
-      setStartDate((editing.start_date || '').slice(0, 10));
-      setEndDate((editing.end_date || '').slice(0, 10));
-      setUsageLimit(editing.usage_limit != null ? String(editing.usage_limit) : '');
-      setMaxUsesPerUser(editing.max_uses_per_user != null ? String(editing.max_uses_per_user) : '');
-      const subIds = (editing.subscriptions || []).map(s => s.service_id).filter(Boolean);
-      setSelectedServiceIds(subIds);
-    } else {
-      setInternalName('');
-      setExternalName('');
-      setDescription('');
-      setDiscountPct(10);
-      setCouponCode(generateCouponCode());
-      setStartDate(todayISO());
-      setEndDate(todayISO(14));
-      setUsageLimit('');
-      setMaxUsesPerUser('');
-      setSelectedServiceIds([]);
+  // Reset del form al abrir o al cambiar el target de edicion
+  // (ajuste de estado durante el render en vez de un effect)
+  const [prevOpen, setPrevOpen] = useState(false);
+  const [prevEditing, setPrevEditing] = useState<typeof editing>(null);
+  if (open !== prevOpen || editing !== prevEditing) {
+    setPrevOpen(open);
+    setPrevEditing(editing);
+    if (open) {
+      if (editing) {
+        setInternalName(editing.internal_name || '');
+        setExternalName(editing.external_name || '');
+        setDescription(editing.description || '');
+        setDiscountPct(editing.discount_pct || 10);
+        setCouponCode(editing.coupon_code || '');
+        setStartDate((editing.start_date || '').slice(0, 10));
+        setEndDate((editing.end_date || '').slice(0, 10));
+        setUsageLimit(editing.usage_limit != null ? String(editing.usage_limit) : '');
+        setMaxUsesPerUser(editing.max_uses_per_user != null ? String(editing.max_uses_per_user) : '');
+        const subIds = (editing.subscriptions || []).map(s => s.service_id).filter(Boolean);
+        setSelectedServiceIds(subIds);
+      } else {
+        setInternalName('');
+        setExternalName('');
+        setDescription('');
+        setDiscountPct(10);
+        setCouponCode(generateCouponCode());
+        setStartDate(todayISO());
+        setEndDate(todayISO(14));
+        setUsageLimit('');
+        setMaxUsesPerUser('');
+        setSelectedServiceIds([]);
+      }
+      setCopied(false);
     }
-    setCopied(false);
-  }, [open, editing]);
+  }
 
   const activeServices = useMemo(() => services.filter(s => s.status === 'active'), [services]);
 

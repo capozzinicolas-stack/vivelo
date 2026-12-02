@@ -3,6 +3,7 @@
 import { useAuth } from '@/hooks/use-auth';
 import { UserRole } from '@/types/database';
 import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -12,12 +13,13 @@ interface AuthGuardProps {
 
 export function AuthGuard({ children, allowedRoles, fallback }: AuthGuardProps) {
   const { user, loading } = useAuth();
+  const router = useRouter();
 
   useEffect(() => {
     if (!loading && !user) {
-      window.location.href = '/login';
+      router.replace('/login');
     }
-  }, [user, loading]);
+  }, [user, loading, router]);
 
   if (loading) {
     return fallback || (

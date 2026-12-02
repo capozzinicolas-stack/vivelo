@@ -27,26 +27,35 @@ export default function ProviderCampanasPage() {
   const [loading, setLoading] = useState(true);
   const [subscribing, setSubscribing] = useState<string | null>(null);
 
-  const loadData = useCallback(async function loadData() {
-    setLoading(true);
-    try {
-      const [c, subs, services] = await Promise.all([
+  // Sin setState sincrono (seguro para el efecto; loading inicia en true)
+  const fetchData = useCallback(() =>
+    Promise.resolve()
+      .then(() => Promise.all([
         getActiveCampaignsWithServices(),
         getProviderCampaignSubscriptions(user!.id),
         getServicesByProvider(user!.id),
-      ]);
-      setCampaigns(c);
-      setMySubscriptions(subs);
-      setMyServices(services.filter(s => s.status === 'active'));
-    } catch (err) {
-      console.error('Error loading campaigns:', err);
-    }
-    setLoading(false);
-  }, [user]);
+      ]))
+      .then(([c, subs, services]) => {
+        setCampaigns(c);
+        setMySubscriptions(subs);
+        setMyServices(services.filter(s => s.status === 'active'));
+      })
+      .catch((err) => {
+        console.error('Error loading campaigns:', err);
+      })
+      .then(() => {
+        setLoading(false);
+      }), [user]);
+
+  // Recarga desde handlers (muestra spinner)
+  const loadData = useCallback(() => {
+    setLoading(true);
+    return fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
-    if (user?.id) loadData();
-  }, [user?.id, loadData]);
+    if (user?.id) fetchData();
+  }, [user?.id, fetchData]);
 
   async function handleToggleSubscription(campaignId: string, serviceId: string, isSubscribed: boolean, subscriptionId?: string) {
     setSubscribing(`${campaignId}-${serviceId}`);

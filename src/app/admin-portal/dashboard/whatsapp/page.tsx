@@ -122,54 +122,67 @@ export default function ConversacionesDashboard() {
   const [tpFilterRecipient, setTpFilterRecipient] = useState('all');
   const [tpFilterStatus, setTpFilterStatus] = useState('all');
 
-  const fetchStats = useCallback(async () => {
-    try {
-      const params = new URLSearchParams();
-      if (filterStart) params.set('start', filterStart);
-      if (filterEnd) params.set('end', filterEnd);
-      const res = await fetch(`/api/admin/whatsapp/stats?${params}`);
-      if (res.ok) setStats(await res.json());
-    } catch (err) {
-      console.error('[Conversaciones] Stats fetch failed:', err);
-    }
+  // Los fetch* no hacen setState sincrono: los estados de loading inician en true
+  // y se reactivan via markReloading() en los handlers (filtros / Actualizar).
+  const fetchStats = useCallback(() => {
+    const params = new URLSearchParams();
+    if (filterStart) params.set('start', filterStart);
+    if (filterEnd) params.set('end', filterEnd);
+    return fetch(`/api/admin/whatsapp/stats?${params}`)
+      .then(async (res) => {
+        if (res.ok) setStats(await res.json());
+      })
+      .catch((err) => {
+        console.error('[Conversaciones] Stats fetch failed:', err);
+      });
   }, [filterStart, filterEnd]);
 
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ limit: '50' });
-      if (filterEventType !== 'all') params.set('event_type', filterEventType);
-      if (filterStatus !== 'all') params.set('status', filterStatus);
-      if (filterStart) params.set('start', filterStart);
-      if (filterEnd) params.set('end', filterEnd);
+  const fetchEvents = useCallback(() => {
+    const params = new URLSearchParams({ limit: '50' });
+    if (filterEventType !== 'all') params.set('event_type', filterEventType);
+    if (filterStatus !== 'all') params.set('status', filterStatus);
+    if (filterStart) params.set('start', filterStart);
+    if (filterEnd) params.set('end', filterEnd);
 
-      const res = await fetch(`/api/admin/whatsapp/messages?${params}`);
-      if (res.ok) {
-        const data = await res.json();
-        setEvents(data.events);
-        setTotal(data.total);
-      }
-    } catch (err) {
-      console.error('[Conversaciones] Events fetch failed:', err);
-    } finally {
-      setLoading(false);
-    }
+    return fetch(`/api/admin/whatsapp/messages?${params}`)
+      .then(async (res) => {
+        if (res.ok) {
+          const data = await res.json();
+          setEvents(data.events);
+          setTotal(data.total);
+        }
+      })
+      .catch((err) => {
+        console.error('[Conversaciones] Events fetch failed:', err);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [filterEventType, filterStatus, filterStart, filterEnd]);
 
-  const fetchTouchpoints = useCallback(async () => {
+  const fetchTouchpoints = useCallback(
+    () =>
+      fetch('/api/admin/whatsapp/touchpoints')
+        .then(async (res) => {
+          if (res.ok) {
+            const data = await res.json();
+            setTouchpoints(data.touchpoints);
+          }
+        })
+        .catch((err) => {
+          console.error('[Conversaciones] Touchpoints fetch failed:', err);
+        })
+        .finally(() => {
+          setTouchpointsLoading(false);
+        }),
+    [],
+  );
+
+  // Se llama desde handlers antes de una recarga (antes lo hacia cada fetch*)
+  const markReloading = () => {
+    setLoading(true);
     setTouchpointsLoading(true);
-    try {
-      const res = await fetch('/api/admin/whatsapp/touchpoints');
-      if (res.ok) {
-        const data = await res.json();
-        setTouchpoints(data.touchpoints);
-      }
-    } catch (err) {
-      console.error('[Conversaciones] Touchpoints fetch failed:', err);
-    } finally {
-      setTouchpointsLoading(false);
-    }
-  }, []);
+  };
 
   useEffect(() => {
     fetchStats();
@@ -212,6 +225,7 @@ export default function ConversacionesDashboard() {
           variant="outline"
           size="sm"
           onClick={() => {
+            markReloading();
             fetchStats();
             fetchEvents();
             fetchTouchpoints();
@@ -424,7 +438,7 @@ export default function ConversacionesDashboard() {
 
           {/* Filters */}
           <div className="flex flex-wrap gap-3">
-            <Select value={filterEventType} onValueChange={setFilterEventType}>
+            <Select value={filterEventType} onValueChange={(v) => { markReloading(); setFilterEventType(v); }}>
               <SelectTrigger className="w-[220px]">
                 <SelectValue placeholder="Tipo de evento" />
               </SelectTrigger>
@@ -438,7 +452,7 @@ export default function ConversacionesDashboard() {
               </SelectContent>
             </Select>
 
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
+            <Select value={filterStatus} onValueChange={(v) => { markReloading(); setFilterStatus(v); }}>
               <SelectTrigger className="w-[160px]">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -457,14 +471,14 @@ export default function ConversacionesDashboard() {
               type="date"
               className="w-[160px]"
               value={filterStart}
-              onChange={(e) => setFilterStart(e.target.value)}
+              onChange={(e) => { markReloading(); setFilterStart(e.target.value); }}
               placeholder="Desde"
             />
             <Input
               type="date"
               className="w-[160px]"
               value={filterEnd}
-              onChange={(e) => setFilterEnd(e.target.value)}
+              onChange={(e) => { markReloading(); setFilterEnd(e.target.value); }}
               placeholder="Hasta"
             />
           </div>

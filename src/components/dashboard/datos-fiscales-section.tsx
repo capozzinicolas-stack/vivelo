@@ -101,13 +101,13 @@ export default function DatosFiscalesSection() {
   }, []);
 
   // Reset regimen when tipo_persona changes (if current selection is invalid)
-  useEffect(() => {
-    if (!regimenFiscal) return;
+  // Ajuste de estado durante el render: converge porque '' no vuelve a entrar.
+  if (regimenFiscal) {
     const validCodes = tipoPersona === 'fisica' ? REGIMENES_PERSONA_FISICA : REGIMENES_PERSONA_MORAL;
     if (!validCodes.includes(regimenFiscal as RegimenFiscal)) {
       setRegimenFiscal('');
     }
-  }, [tipoPersona, regimenFiscal]);
+  }
 
   const isApproved = fiscalData?.fiscal_status === 'approved';
 

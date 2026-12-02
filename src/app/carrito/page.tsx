@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart, type CartItem } from '@/providers/cart-provider';
@@ -31,21 +31,28 @@ function calcHours(start: string, end: string): number {
   return Math.max(diff / 60, 0.5);
 }
 
+// Si la hora fin no es posterior a la de inicio, avanza al siguiente slot disponible
+function adjustEndTime(start: string, end: string): string {
+  if (end <= start) {
+    const next = TIME_SLOTS.find(t => t.value > start);
+    if (next) return next.value;
+  }
+  return end;
+}
+
 function CartItemCard({ item, onRemove, onUpdate, showAddressInput }: { item: CartItem; onRemove: () => void; onUpdate: (updates: Partial<CartItem>) => void; showAddressInput?: boolean }) {
   const { categoryMap, getCategoryIcon } = useCatalog();
   const [editing, setEditing] = useState(false);
   const [editDate, setEditDate] = useState<Date | undefined>(new Date(item.event_date + 'T12:00:00'));
   const [editStartTime, setEditStartTime] = useState(item.start_time);
-  const [editEndTime, setEditEndTime] = useState(item.end_time);
+  const [editEndTime, setEditEndTime] = useState(() => adjustEndTime(item.start_time, item.end_time));
   const [editGuests, setEditGuests] = useState(item.guest_count);
 
-  // Reset endTime when startTime moves past it
-  useEffect(() => {
-    if (editEndTime <= editStartTime) {
-      const next = TIME_SLOTS.find(t => t.value > editStartTime);
-      if (next) setEditEndTime(next.value);
-    }
-  }, [editStartTime]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Reset endTime when startTime moves past it (en el handler de cambio de inicio)
+  const handleStartTimeChange = (value: string) => {
+    setEditStartTime(value);
+    setEditEndTime(prev => adjustEndTime(value, prev));
+  };
 
   const cat = categoryMap[item.service_snapshot.category];
   const isPerHour = item.service_snapshot.price_unit === 'por hora';
@@ -155,7 +162,7 @@ function CartItemCard({ item, onRemove, onUpdate, showAddressInput }: { item: Ca
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <Label className="text-xs">Inicio</Label>
-                    <Select value={editStartTime} onValueChange={setEditStartTime}>
+                    <Select value={editStartTime} onValueChange={handleStartTimeChange}>
                       <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>{TIME_SLOTS.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
                     </Select>

@@ -256,7 +256,7 @@ export default function ProveedorPerfilPage() {
       setConfirmPassword('');
 
       if (mustChange) {
-        window.location.href = '/dashboard';
+        window.location.assign(new URL('/dashboard', window.location.origin));
       }
     } catch (err) {
       setPasswordError(err instanceof Error ? err.message : 'Error al cambiar la contrasena');

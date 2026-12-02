@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -27,33 +27,29 @@ export function BookingDetailDialog({ booking, open, onOpenChange, role, onStatu
   const { toast } = useToast();
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
-  const [refundPreview, setRefundPreview] = useState<{ refund_percent: number; refund_amount: number } | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
-  const [policyName, setPolicyName] = useState<string | null>(null);
   const [verifyCode, setVerifyCode] = useState('');
   const [verifyLoading, setVerifyLoading] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
 
-  // Recalculate refund preview when cancel dialog opens
-  useEffect(() => {
+  // Recalculate refund preview when cancel dialog opens (estado derivado)
+  const { refundPreview, policyName } = useMemo<{
+    refundPreview: { refund_percent: number; refund_amount: number } | null;
+    policyName: string | null;
+  }>(() => {
     if (!cancelDialogOpen || !booking) {
-      setRefundPreview(null);
-      setPolicyName(null);
-      return;
+      return { refundPreview: null, policyName: null };
     }
 
     const policy = resolvePolicy(booking);
     if (policy) {
       const eventDate = booking.start_datetime || `${booking.event_date}T${booking.start_time || '00:00'}:00`;
       const result = calculateRefund(policy, eventDate, booking.total);
-      setRefundPreview(result);
-      setPolicyName((policy as CancellationPolicy).name || null);
-    } else {
-      setRefundPreview({ refund_percent: 0, refund_amount: 0 });
-      setPolicyName(null);
+      return { refundPreview: result, policyName: (policy as CancellationPolicy).name || null };
     }
+    return { refundPreview: { refund_percent: 0, refund_amount: 0 }, policyName: null };
   }, [cancelDialogOpen, booking]);
 
   if (!booking) return null;

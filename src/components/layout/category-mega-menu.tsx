@@ -1,5 +1,6 @@
 'use client';
 
+import { createElement } from 'react';
 import Link from 'next/link';
 import type { CatalogCategory } from '@/types/database';
 import { useCatalog } from '@/providers/catalog-provider';
@@ -23,7 +24,7 @@ export function CategoryMegaMenu({ category, onClose }: CategoryMegaMenuProps) {
       <div className="container mx-auto px-4 py-6">
         <div className="flex items-center gap-3 mb-4">
           <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${category.color}`}>
-            <Icon className="h-5 w-5" />
+            {createElement(Icon, { className: 'h-5 w-5' })}
           </div>
           <div>
             <h3 className="font-semibold text-sm">{category.label}</h3>

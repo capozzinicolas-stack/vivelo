@@ -1,20 +1,26 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Loader2, CheckCircle2, Mail } from 'lucide-react';
 import { useNewsletterSubscribe, isNewsletterSubscribed } from '@/hooks/use-newsletter-subscribe';
+import { useIsClient } from '@/hooks/use-is-client';
 
 export function NewsletterSection() {
   const { email, setEmail, status, errorMsg, handleSubmit } = useNewsletterSubscribe();
   const [alreadySubscribed, setAlreadySubscribed] = useState(false);
 
-  useEffect(() => {
+  // Lectura unica de localStorage tras hidratar (ajuste de estado durante el render).
+  // Se lee una sola vez para que el mensaje de "Gracias" siga visible tras suscribirse.
+  const isClient = useIsClient();
+  const [checkedStorage, setCheckedStorage] = useState(false);
+  if (isClient && !checkedStorage) {
+    setCheckedStorage(true);
     if (isNewsletterSubscribed()) {
       setAlreadySubscribed(true);
     }
-  }, []);
+  }
 
   if (alreadySubscribed) return null;
 

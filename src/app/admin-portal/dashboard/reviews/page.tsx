@@ -59,19 +59,22 @@ export default function AdminReviewsPage() {
   const [newReview, setNewReview] = useState({ serviceId: '', rating: 5, comment: '', clientName: '' });
   const [createLoading, setCreateLoading] = useState(false);
 
-  const fetchReviews = async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      const res = await fetch(`/api/admin/reviews?${params}`);
-      const data = await res.json();
-      if (res.ok) setReviews(data.reviews || []);
-    } catch (err) {
-      console.error('[AdminReviews] Error:', err);
-    } finally {
-      setLoading(false);
-    }
+  // Sin setState sincrono: loading inicia en true y se activa en los handlers
+  // (cambio de filtro / recarga) antes de llamar esta funcion.
+  const fetchReviews = () => {
+    const params = new URLSearchParams();
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    return fetch(`/api/admin/reviews?${params}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (res.ok) setReviews(data.reviews || []);
+      })
+      .catch((err) => {
+        console.error('[AdminReviews] Error:', err);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   };
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,6 +142,7 @@ export default function AdminReviewsPage() {
       toast({ title: 'Review creada', description: 'La review ha sido publicada.' });
       setNewReview({ serviceId: '', rating: 5, comment: '', clientName: '' });
       setCreateOpen(false);
+      setLoading(true);
       fetchReviews();
     } catch (err) {
       toast({ title: 'Error', description: err instanceof Error ? err.message : 'Error al crear', variant: 'destructive' });
@@ -180,7 +184,7 @@ export default function AdminReviewsPage() {
       {/* Filters */}
       <div className="flex gap-2">
         <ExportButton data={reviews} columns={exportColumns} filename="reviews" pdfTitle="Reviews" />
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
+        <Select value={statusFilter} onValueChange={(v) => { setLoading(true); setStatusFilter(v); }}>
           <SelectTrigger className="w-48">
             <SelectValue placeholder="Filtrar por estado" />
           </SelectTrigger>

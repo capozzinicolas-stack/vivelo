@@ -33,32 +33,41 @@ export default function ProviderPromocionesPage() {
   const [deleteTarget, setDeleteTarget] = useState<PromotionWithSubs | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Sin setState sincrono (seguro para el efecto; loading inicia en true)
+  const fetchData = useCallback((signal?: AbortSignal) => {
+    if (!user) return Promise.resolve();
+    return Promise.all([
+      fetch('/api/provider/promotions', { signal }).then(r => r.json()),
+      getServicesByProvider(user.id),
+    ])
+      .then(([promosRes, svcs]) => {
+        if (signal?.aborted) return;
+        setPromotions(promosRes.promotions || []);
+        setServices(svcs);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        console.error('[Promociones] load error:', err);
+        toast({ title: 'Error cargando promociones', variant: 'destructive' });
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
+  }, [user, toast]);
+
+  // Recarga desde handlers (muestra spinner)
   const loadData = useCallback(async (signal?: AbortSignal) => {
     if (!user) return;
     setLoading(true);
-    try {
-      const [promosRes, svcs] = await Promise.all([
-        fetch('/api/provider/promotions', { signal }).then(r => r.json()),
-        getServicesByProvider(user.id),
-      ]);
-      if (signal?.aborted) return;
-      setPromotions(promosRes.promotions || []);
-      setServices(svcs);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      console.error('[Promociones] load error:', err);
-      toast({ title: 'Error cargando promociones', variant: 'destructive' });
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [user, toast]);
+    await fetchData(signal);
+  }, [user, fetchData]);
 
   useEffect(() => {
     if (!user?.id) return;
     const controller = new AbortController();
-    loadData(controller.signal);
+    fetchData(controller.signal);
     return () => controller.abort();
-  }, [user?.id, loadData]);
+  }, [user?.id, fetchData]);
 
   const activeCount = useMemo(() => promotions.filter(p => p.status === 'active').length, [promotions]);
   const canCreate = activeCount < PROVIDER_PROMO_LIMITS.MAX_ACTIVE_PROMOS_PER_PROVIDER;

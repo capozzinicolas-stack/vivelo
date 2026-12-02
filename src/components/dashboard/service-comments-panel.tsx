@@ -26,19 +26,31 @@ export function ServiceCommentsPanel({ serviceId, serviceTitle, open, onOpenChan
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<'active' | 'resolved'>('active');
 
-  const loadComments = useCallback(async () => {
-    if (!serviceId) return;
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/provider/services/${serviceId}/comments?includeResolved=true`);
-      if (!res.ok) throw new Error('Error cargando');
-      const json = await res.json();
-      setComments((json.comments || []) as ServiceAdminComment[]);
-    } catch (err) {
-      toast({ title: 'Error', description: err instanceof Error ? err.message : 'Error', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
+  // loading=true al abrir o cambiar de servicio (ajuste durante el render, sin effect)
+  const loadKey = open && serviceId ? serviceId : null;
+  const [prevLoadKey, setPrevLoadKey] = useState<string | null>(null);
+  if (loadKey !== prevLoadKey) {
+    setPrevLoadKey(loadKey);
+    if (loadKey) setLoading(true);
+  }
+
+  // Asume que loading ya se puso en true (ver bloque anterior)
+  const loadComments = useCallback(() => {
+    if (!serviceId) return Promise.resolve();
+    return fetch(`/api/provider/services/${serviceId}/comments?includeResolved=true`)
+      .then((res) => {
+        if (!res.ok) throw new Error('Error cargando');
+        return res.json();
+      })
+      .then((json) => {
+        setComments((json.comments || []) as ServiceAdminComment[]);
+      })
+      .catch((err) => {
+        toast({ title: 'Error', description: err instanceof Error ? err.message : 'Error', variant: 'destructive' });
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [serviceId, toast]);
 
   const markAllAsRead = useCallback(async () => {

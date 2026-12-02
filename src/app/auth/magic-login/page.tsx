@@ -8,7 +8,12 @@ import { Loader2 } from 'lucide-react';
 export default function MagicLoginPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
+  const [verifyErrorMsg, setError] = useState<string | null>(null);
+
+  // Link invalido se deriva en render (no requiere setState en el efecto)
+  const tokenHashParam = searchParams.get('token_hash');
+  const isInvalidLink = !tokenHashParam || searchParams.get('type') !== 'magiclink';
+  const error = isInvalidLink ? 'Link invalido' : verifyErrorMsg;
 
   useEffect(() => {
     const tokenHash = searchParams.get('token_hash');
@@ -16,7 +21,6 @@ export default function MagicLoginPage() {
     const next = searchParams.get('next') || '/dashboard/proveedor';
 
     if (!tokenHash || type !== 'magiclink') {
-      setError('Link invalido');
       return;
     }
 

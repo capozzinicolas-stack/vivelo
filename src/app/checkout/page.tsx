@@ -39,7 +39,11 @@ export default function CheckoutPage() {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [referralCode, setReferralCode] = useState('');
+  // Pre-fill referral code from localStorage (lazy init; el input solo se renderiza
+  // tras cargar auth, asi que no hay mismatch de hidratacion)
+  const [referralCode, setReferralCode] = useState(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('vivelo-referral-code') || '' : ''
+  );
   const [relatedServices, setRelatedServices] = useState<Service[]>([]);
   // Keep a snapshot of cart items for booking creation after payment
   const cartSnapshotRef = useRef(items);
@@ -64,12 +68,6 @@ export default function CheckoutPage() {
       cartSnapshotRef.current = items;
     }
   }, [items, clientSecret]);
-
-  // Pre-fill referral code from localStorage
-  useEffect(() => {
-    const storedRef = localStorage.getItem('vivelo-referral-code');
-    if (storedRef) setReferralCode(storedRef);
-  }, []);
 
   // Track begin checkout + load cross-sell
   useEffect(() => {

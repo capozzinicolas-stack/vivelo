@@ -88,19 +88,21 @@ export default function AdminBannersPage() {
     setImageUrl('');
   };
 
-  const loadBanners = async () => {
-    try {
-      const res = await fetch('/api/admin/banners');
-      if (!res.ok) throw new Error('Error cargando banners');
-      const data = await res.json();
-      setBanners(data.banners || []);
-    } catch (error) {
-      console.error('[AdminBanners] Error:', error);
-      toast({ title: 'Error', description: 'No se pudieron cargar los banners', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Cadena de promesas: todos los setState ocurren en callbacks asincronos
+  const loadBanners = () =>
+    fetch('/api/admin/banners')
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Error cargando banners');
+        const data = await res.json();
+        setBanners(data.banners || []);
+      })
+      .catch((error) => {
+        console.error('[AdminBanners] Error:', error);
+        toast({ title: 'Error', description: 'No se pudieron cargar los banners', variant: 'destructive' });
+      })
+      .finally(() => {
+        setLoading(false);
+      });
 
   // Carga inicial unica al montar
   // eslint-disable-next-line react-hooks/exhaustive-deps
