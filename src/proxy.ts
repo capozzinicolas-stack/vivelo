@@ -72,7 +72,7 @@ function updateSessionWithHeader(request: NextRequest, headerName: string, heade
   return supabase.auth.getUser().then(() => response);
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const hostname = request.headers.get('host') || '';
   const isAdminDomain = hostname.startsWith('admin.');
   const isNuevosProveedores = hostname.startsWith('nuevosproveedores.');

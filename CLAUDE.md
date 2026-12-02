@@ -22,7 +22,7 @@ npm start        # Servidor de produccion
 
 ### Enrutamiento Dual-Domain
 
-Middleware (`src/middleware.ts`) detecta hostname `admin.*` y reescribe rutas a `/admin-portal/*`, con header `x-admin-portal: 1`. El layout raiz usa este header para ocultar navbar/footer/chat del consumidor. Acceso directo a `/admin-portal/*` desde el dominio principal esta bloqueado en produccion. `/dashboard/admin/*` redirige al subdominio admin.
+Proxy (`src/proxy.ts`, antes middleware) detecta hostname `admin.*` y reescribe rutas a `/admin-portal/*`, con header `x-admin-portal: 1`. El layout raiz usa este header para ocultar navbar/footer/chat del consumidor. Acceso directo a `/admin-portal/*` desde el dominio principal esta bloqueado en produccion. `/dashboard/admin/*` redirige al subdominio admin.
 
 ### Modo Mock / Produccion
 
@@ -466,7 +466,7 @@ El codigo existe pero **no se esta usando en produccion**. No desarrollar ni exp
 | `src/app/api/stripe/webhook/route.ts` | Idempotencia, firma HMAC, flujo de confirmacion — cambios pueden perder pagos |
 | Tabla `stripe_webhook_events` | Base de la idempotencia de webhooks |
 | `src/lib/supabase/admin.ts` | Bypass de RLS — nunca exponer service-role key al cliente |
-| `src/middleware.ts` | Controla routing de admin, sesion, y seguridad de dominios |
+| `src/proxy.ts` (antes `middleware.ts`) | Controla routing de admin, sesion, y seguridad de dominios |
 | Patron de snapshots en checkout | Eliminar snapshots rompe la inmutabilidad financiera e historica |
 | Formula de comision (`src/lib/commission.ts`) | Afecta pago a proveedores — cualquier cambio debe ser verificado |
 
