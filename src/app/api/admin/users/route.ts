@@ -9,7 +9,7 @@ import type { AdminLevel } from '@/types/database';
 
 async function verifyAdmin(): Promise<{ authorized: boolean; userId?: string; adminLevel?: AdminLevel | null; error?: string }> {
   try {
-    const supabase = createServerSupabaseClient();
+    const supabase = await createServerSupabaseClient();
     const { data: { user }, error } = await supabase.auth.getUser();
 
     if (error || !user) {

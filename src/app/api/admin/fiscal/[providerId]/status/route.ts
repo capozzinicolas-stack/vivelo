@@ -6,14 +6,15 @@ import { logAdminAction } from '@/lib/audit';
 import { getClientIp } from '@/lib/rate-limit';
 
 interface RouteParams {
-  params: { providerId: string };
+  params: Promise<{ providerId: string }>;
 }
 
 /**
  * PATCH /api/admin/fiscal/[providerId]/status
  * Admin aprueba o rechaza datos fiscales de un proveedor.
  */
-export async function PATCH(request: Request, { params }: RouteParams) {
+export async function PATCH(request: Request, props: RouteParams) {
+  const params = await props.params;
   const auth = await requireAdminLevel(['super_admin', 'operations']);
   if (isAuthError(auth)) return auth;
 

@@ -5,14 +5,14 @@ import type { Service, Profile, BlogPost, BlogPostLink, FeaturedPlacement, Featu
 
 /**
  * Server-side query functions for SSR pages.
- * These use createServerSupabaseClient() (cookie-based server client) instead of
+ * These use await createServerSupabaseClient() (cookie-based server client) instead of
  * the browser client, so they can be called from Server Components and generateMetadata().
  */
 
 // ─── SERVICES ───────────────────────────────────────────────
 
 export async function getServiceByIdServer(id: string): Promise<Service | null> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
     .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS}), cancellation_policy:cancellation_policies(*)`)
@@ -38,7 +38,7 @@ export async function getServiceByIdServer(id: string): Promise<Service | null> 
 }
 
 export async function getServiceBySlugServer(slug: string): Promise<Service | null> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
     .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS}), cancellation_policy:cancellation_policies(*)`)
@@ -64,7 +64,7 @@ export async function getServiceBySlugServer(slug: string): Promise<Service | nu
 }
 
 export async function getServicesByProviderServer(providerId: string): Promise<Service[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
     .select('*, extras(*)')
@@ -83,7 +83,7 @@ export async function getServicesByProviderServer(providerId: string): Promise<S
 }
 
 export async function getActiveServicesServer(): Promise<Service[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
     .select(`*, extras(*), provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
@@ -102,7 +102,7 @@ export async function getActiveServicesServer(): Promise<Service[]> {
 
 export async function enrichServicesWithTagsServer(services: Service[]): Promise<Service[]> {
   if (services.length === 0) return services;
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const serviceIds = services.map(s => s.id);
   const { data, error } = await supabase
     .from('service_tag_assignments')
@@ -121,7 +121,7 @@ export async function enrichServicesWithTagsServer(services: Service[]): Promise
 }
 
 export async function getRelatedServicesServer(categoryId: string, excludeId: string, limit = 4): Promise<Service[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
     .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
@@ -164,7 +164,7 @@ export async function getProfileBySlugServer(slug: string): Promise<Profile | nu
 // ─── BLOG ───────────────────────────────────────────────────
 
 export async function getBlogPostBySlugServer(slug: string): Promise<BlogPost | null> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('blog_posts')
     .select('*')
@@ -179,7 +179,7 @@ export async function getBlogPostBySlugServer(slug: string): Promise<BlogPost | 
 }
 
 export async function getPublishedBlogPostsServer(): Promise<BlogPost[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('blog_posts')
     .select('*')
@@ -194,7 +194,7 @@ export async function getPublishedBlogPostsServer(): Promise<BlogPost[]> {
 }
 
 export async function getBlogPostLinksServer(blogPostId: string): Promise<BlogPostLink[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('blog_post_links')
     .select('*, service:services(id, slug, title, images, base_price, avg_rating, review_count, zones, category, status, provider_id, subcategory, description, price_unit, min_guests, max_guests, min_hours, max_hours, base_event_hours, buffer_before_minutes, buffer_after_minutes, buffer_before_days, buffer_after_days, deletion_requested, deletion_requested_at, view_count, videos, sku, created_at, updated_at), provider:profiles(id, slug, full_name, company_name, avatar_url, verified, role, email, phone, bio, max_concurrent_services, apply_buffers_to_all, global_buffer_before_minutes, global_buffer_after_minutes, rfc, clabe, bank_document_url, banking_status, banking_rejection_reason, commission_rate, must_change_password, created_at, updated_at)')
@@ -208,7 +208,7 @@ export async function getBlogPostLinksServer(blogPostId: string): Promise<BlogPo
 
 export async function getRelatedBlogPostsServer(postId: string, tags: string[], limit = 3): Promise<BlogPost[]> {
   if (tags.length === 0) return [];
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('blog_posts')
     .select('id, title, slug, excerpt, cover_image, media_type, publish_date, tags')
@@ -256,7 +256,7 @@ export async function getProviderBookingCountServer(providerId: string): Promise
 }
 
 export async function getProviderReviewsServer(providerId: string, limit = 5): Promise<Array<{ id: string; rating: number; comment: string | null; created_at: string; client?: { full_name: string }; service?: { title: string; slug: string } }>> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('reviews')
     .select('id, rating, comment, created_at, client:profiles!client_id(full_name), service:services!service_id(title, slug, provider_id)')
@@ -290,7 +290,7 @@ export async function getProviderReviewsServer(providerId: string, limit = 5): P
 // ─── REVIEWS ────────────────────────────────────────────────
 
 export async function getReviewsByServiceServer(serviceId: string): Promise<Array<{ id: string; rating: number; comment: string | null; created_at: string; client?: Profile }>> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('reviews')
     .select(`*, client:profiles!client_id(${PROFILE_PUBLIC_COLUMNS})`)
@@ -305,7 +305,7 @@ export async function getReviewsByServiceServer(serviceId: string): Promise<Arra
 }
 
 export async function getTopRatedReviewsServer(limit = 6): Promise<Array<{ id: string; rating: number; comment: string | null; created_at: string; client?: { full_name: string }; service?: { title: string; slug: string } }>> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('reviews')
     .select('id, rating, comment, created_at, client:profiles!client_id(full_name), service:services!service_id(title, slug)')
@@ -330,7 +330,7 @@ export async function getTopRatedReviewsServer(limit = 6): Promise<Array<{ id: s
 // ─── HOMEPAGE DATA ──────────────────────────────────────────
 
 export async function getFeaturedPlacementsServer(section?: FeaturedSection): Promise<FeaturedPlacement[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   let query = supabase
     .from('featured_placements')
     .select(`*, service:services(*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS}))`)
@@ -347,7 +347,7 @@ export async function getFeaturedPlacementsServer(section?: FeaturedSection): Pr
 }
 
 export async function getActiveCampaignsWithServicesServer(): Promise<(Campaign & { subscriptions: CampaignSubscription[] })[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('campaigns')
@@ -368,7 +368,7 @@ export async function getActiveCampaignsWithServicesServer(): Promise<(Campaign 
  * (source='provider') are NEVER auto-applied — they require a coupon.
  */
 export async function getActiveCampaignForServiceServer(serviceId: string): Promise<Campaign | null> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('campaign_subscriptions')
@@ -404,7 +404,7 @@ export async function validateCouponServer(
   serviceId: string,
   couponCode: string
 ): Promise<{ valid: true; campaign: Campaign } | { valid: false; error: string }> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const now = new Date().toISOString();
   const code = couponCode.trim();
   if (!code) return { valid: false, error: 'Codigo vacio' };
@@ -475,7 +475,7 @@ export async function getActiveCampaignForServiceWithCouponServer(
 }
 
 export async function getActiveFeaturedProvidersServer(): Promise<FeaturedProvider[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('featured_providers')
@@ -491,7 +491,7 @@ export async function getActiveFeaturedProvidersServer(): Promise<FeaturedProvid
 }
 
 export async function getActiveShowcaseItemsServer(): Promise<ShowcaseItem[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('showcase_items')
     .select('*')
@@ -505,7 +505,7 @@ export async function getActiveShowcaseItemsServer(): Promise<ShowcaseItem[]> {
 }
 
 export async function getActiveSiteBannersServer(): Promise<SiteBanner[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('site_banners')
     .select('*')
@@ -518,7 +518,7 @@ export async function getActiveSiteBannersServer(): Promise<SiteBanner[]> {
 }
 
 export async function getNewServicesServer(days = 15): Promise<Service[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - days);
   const { data, error } = await supabase
@@ -536,7 +536,7 @@ export async function getNewServicesServer(days = 15): Promise<Service[]> {
 }
 
 export async function getTopRatedServicesServer(limit = 20): Promise<Service[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('services')
     .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
@@ -574,7 +574,7 @@ export async function getMostBookedServicesServer(limit = 10): Promise<(Service 
     .map(([id]) => id);
   if (topServiceIds.length === 0) return [];
   // Step 2: Fetch service details
-  const serverSupabase = createServerSupabaseClient();
+  const serverSupabase = await createServerSupabaseClient();
   const { data: services, error: servicesError } = await serverSupabase
     .from('services')
     .select(`*, provider:profiles!provider_id(${PROFILE_PUBLIC_COLUMNS})`)
@@ -593,7 +593,7 @@ export async function getMostBookedServicesServer(limit = 10): Promise<(Service 
 // ─── CATALOG (categories/zones for landing pages) ────────
 
 export async function getActiveCategoriesServer(): Promise<CatalogCategory[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('service_categories')
     .select('*')
@@ -607,7 +607,7 @@ export async function getActiveCategoriesServer(): Promise<CatalogCategory[]> {
 }
 
 export async function getActiveZonesServer(): Promise<CatalogZone[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('service_zones')
     .select('*')
@@ -627,7 +627,7 @@ export async function getLandingBannersServer(context: {
   zone?: string;
   eventType?: string;
 }): Promise<{ hero: LandingPageBanner | null; mid_feed: LandingPageBanner | null; bottom: LandingPageBanner | null }> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data: banners, error } = await supabase
     .from('landing_page_banners')
     .select('*, provider:profiles!provider_id(company_name, full_name, avatar_url, slug)')

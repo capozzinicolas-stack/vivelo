@@ -11,10 +11,11 @@ import { EVENT_TYPES, EVENT_TYPE_MAP } from '@/data/event-types';
 import type { Service } from '@/types/database';
 
 interface Props {
-  params: { tipo: string };
+  params: Promise<{ tipo: string }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const eventType = EVENT_TYPE_MAP[params.tipo];
   if (!eventType) return { title: 'Eventos' };
 
@@ -30,7 +31,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function EventoTipoPage({ params }: Props) {
+export default async function EventoTipoPage(props: Props) {
+  const params = await props.params;
   const eventType = EVENT_TYPE_MAP[params.tipo];
   if (!eventType) notFound();
 

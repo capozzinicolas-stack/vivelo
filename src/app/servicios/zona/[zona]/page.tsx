@@ -68,10 +68,11 @@ const ZONE_META: Record<string, { title: string; description: string; intro: str
 };
 
 interface Props {
-  params: { zona: string };
+  params: Promise<{ zona: string }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const zone = VIVELO_ZONES.find(z => z.slug === params.zona);
   const zoneMeta = ZONE_META[params.zona];
   if (!zone || !zoneMeta) {
@@ -90,7 +91,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ZonaLandingPage({ params }: Props) {
+export default async function ZonaLandingPage(props: Props) {
+  const params = await props.params;
   const zone = VIVELO_ZONES.find(z => z.slug === params.zona);
   const zoneMeta = ZONE_META[params.zona];
   if (!zone || !zoneMeta) notFound();

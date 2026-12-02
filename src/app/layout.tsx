@@ -45,12 +45,14 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
-  const headersList = headers();
+export default async function RootLayout(
+  {
+    children,
+  }: Readonly<{
+    children: React.ReactNode;
+  }>
+) {
+  const headersList = await headers();
   const isAdminPortal = headersList.get('x-admin-portal') === '1';
   const isDashboard = headersList.get('x-dashboard') === '1';
   const isNuevosProveedores = headersList.get('x-nuevos-proveedores') === '1';

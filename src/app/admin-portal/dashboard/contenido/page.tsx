@@ -174,7 +174,7 @@ function LinkedContentSelector({
   const [searchResults, setSearchResults] = useState<Service[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const searchTimeout = useRef<NodeJS.Timeout>();
+  const searchTimeout = useRef<NodeJS.Timeout | undefined>(undefined);
 
   const handleSearch = useCallback(async (query: string) => {
     if (!query.trim()) { setSearchResults([]); return; }

@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { alertAdmins, errorMessage } from '@/lib/alerts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isStripeMock } from '@/lib/stripe-mode';
 
@@ -131,6 +132,11 @@ export async function settleOrderPayment(
     return 'captured';
   } catch (err) {
     console.error(`${logPrefix} Fallo liquidando orden ${orderId} (se reintenta por cron):`, err);
+    await alertAdmins('Fallo la captura/liberacion de un pago', [
+      `Orden: ${orderId}`,
+      `Error: ${errorMessage(err)}`,
+      'El cron expire-pending-bookings la reintenta; si la autorizacion vence (~7 dias) el proveedor no cobra.',
+    ]);
     return 'error';
   }
 }

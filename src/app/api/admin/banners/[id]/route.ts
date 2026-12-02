@@ -3,7 +3,8 @@ import { requireAdminLevel, isAuthError } from '@/lib/auth/api-auth';
 import { UpdateLandingBannerSchema } from '@/lib/validations/api-schemas';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const auth = await requireAdminLevel(['super_admin', 'marketing']);
     if (isAuthError(auth)) return auth;
@@ -38,7 +39,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const auth = await requireAdminLevel(['super_admin', 'marketing']);
     if (isAuthError(auth)) return auth;

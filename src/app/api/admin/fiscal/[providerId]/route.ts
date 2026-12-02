@@ -3,7 +3,7 @@ import { requireRole, isAuthError } from '@/lib/auth/api-auth';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 interface RouteParams {
-  params: { providerId: string };
+  params: Promise<{ providerId: string }>;
 }
 
 /**
@@ -11,7 +11,8 @@ interface RouteParams {
  * Admin obtiene datos fiscales de un proveedor especifico.
  * Incluye URLs firmadas para documentos sensibles.
  */
-export async function GET(_request: Request, { params }: RouteParams) {
+export async function GET(_request: Request, props: RouteParams) {
+  const params = await props.params;
   const auth = await requireRole(['admin']);
   if (isAuthError(auth)) return auth;
 

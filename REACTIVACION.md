@@ -48,7 +48,9 @@
 - [x] **F13:** el webhook reclama el evento en `stripe_webhook_events` antes de procesarlo (PK → sin doble proceso). Si falla, libera el claim y responde 500 para que Stripe reintente.
 - [x] **F14:** CI en GitHub Actions (`.github/workflows/ci.yml`): lint, tipos y tests en cada PR.
 - [x] **F17:** 0 warnings de lint. La validación de 24 h usa hora CDMX (`src/lib/timezone.ts`); además antes nunca se ejecutaba porque `start_time` viene como `HH:MM:SS` y la fecha salía inválida.
-- [ ] **F15:** upgrade de Next.
+- [x] **F15:** Next 16.4.6 + React 19 (2026-12-01). `cookies()`/`params` async (codemod), `createServerSupabaseClient` ahora es async. ESLint 9 flat config (`eslint.config.mjs`); reglas nuevas de react-hooks v7 quedan como warning (75) para limpiar después. xlsx 0.20.3 desde el CDN oficial de SheetJS, vitest 5. `npm audit`: de 4 críticas/19 altas a 0 críticas/1 alta (`glob` vía `googleapis`, solo Google Calendar, inactivo).
+  - [ ] Pendiente menor: renombrar `src/middleware.ts` → `proxy.ts` (Next 16 lo marca deprecado, sigue funcionando).
+  - [ ] Pendiente menor: limpiar los 75 warnings de lint.
 
 ## 0.1 Categorías prioritarias (research 2026-11-30)
 
@@ -317,7 +319,8 @@ Los ítems S del bloque crítico/alto se resuelven en ~2–3 días de trabajo.
 - Migracion `00125_profiles_rls_reenable.sql` aplicada en prod el 2026-12-01: `is_admin()` sin recursion, trigger de columnas privilegiadas, revoke INSERT/DELETE/TRUNCATE, RLS reactivado, `profiles_public` con `security_invoker`, `category_field_definitions` escritura solo admin. Verificado: anon lee `[]` y no puede editar.
 - [x] RFC/CLABE: migracion `00126` (privilegios por columna + RPC `get_my_banking`) aplicada 2026-12-01 tras desplegar el codigo sin `select('*')`. La CLABE tambien salia en el HTML publico de servicios (`provider:profiles(*)`); ya no. Verificado: anon recibe 42501 al pedir `clabe` o `*`.
 - [x] Email/telefono: migracion `00127` aplicada 2026-12-01 (PR #2). SELECT directo revocado; RPC `get_profile_contacts` solo los da al propio usuario, admin, contraparte de reserva y referidos. Verificado con roles simulados: select directo bloqueado, proveedor ve a su cliente y no a otros, admin ve 25/25.
-- [ ] Pendiente: 32 warnings menores (search_path mutable en funciones, etc.).
+- [x] Advisor: migracion `00128` (2026-12-01): `search_path` fijo en 13 funciones, se elimino el INSERT abierto de `referral_rewards` y se acoto el de `marketing_events`. `stripe_webhook_events` sin politicas es intencional. Los avisos de configuracion de Auth (si aparecen en el dashboard) se cambian ahi.
+- [x] Monitoreo: `src/lib/alerts.ts` manda email (ALERT_EMAIL o admins) si falla el webhook de Stripe o una captura; cron diario `/api/cron/health-check` (14:30 UTC) revisa ordenes atascadas, reservas sin expirar, emails y WhatsApp fallidos.
 
 ## Prueba E2E de checkout en prod (2026-12-01)
 - Flujo auth & capture verificado de punta a punta con tarjeta 4242 (Stripe test): orden `pending` → `authorized` (webhook, deadline 48h) → proveedor acepta → captura → `payment_intent.succeeded` → orden `paid`, booking `confirmed`, comision 720 (12%).

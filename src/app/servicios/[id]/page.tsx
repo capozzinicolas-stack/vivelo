@@ -13,11 +13,12 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeft } from 'lucide-react';
 
 interface Props {
-  params: { id: string };
-  searchParams?: { coupon?: string };
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ coupon?: string }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const service = isUUID(params.id)
     ? await getServiceByIdServer(params.id)
     : await getServiceBySlugServer(params.id);
@@ -42,7 +43,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ServiceDetailPage({ params, searchParams }: Props) {
+export default async function ServiceDetailPage(props: Props) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const idOrSlug = params.id;
   const couponParam = searchParams?.coupon?.trim() || null;
 
