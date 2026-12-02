@@ -25,8 +25,13 @@ interface ConnectionStatus {
 export default function GoogleCalendarSettings({ providerId, isMockMode }: GoogleCalendarSettingsProps) {
   const { toast } = useToast();
   const searchParams = useSearchParams();
-  const [status, setStatus] = useState<ConnectionStatus | null>(null);
-  const [loading, setLoading] = useState(true);
+  // En mock mode el estado se inicializa directamente (sin fetch)
+  const [status, setStatus] = useState<ConnectionStatus | null>(() =>
+    isMockMode
+      ? { connected: true, mock: true, email: 'carlos.rivera@gmail.com', lastSync: new Date().toISOString(), syncStatus: 'active' }
+      : null
+  );
+  const [loading, setLoading] = useState(!isMockMode);
   const [syncing, setSyncing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
 
@@ -42,11 +47,7 @@ export default function GoogleCalendarSettings({ providerId, isMockMode }: Googl
 
   // Fetch connection status
   useEffect(() => {
-    if (isMockMode) {
-      setStatus({ connected: true, mock: true, email: 'carlos.rivera@gmail.com', lastSync: new Date().toISOString(), syncStatus: 'active' });
-      setLoading(false);
-      return;
-    }
+    if (isMockMode) return;
 
     fetch(`/api/google-calendar/status?providerId=${providerId}`)
       .then(res => res.json())
@@ -56,7 +57,7 @@ export default function GoogleCalendarSettings({ providerId, isMockMode }: Googl
   }, [providerId, isMockMode]);
 
   const handleConnect = () => {
-    window.location.href = `/api/google-calendar/auth?providerId=${providerId}`;
+    window.location.assign(new URL(`/api/google-calendar/auth?providerId=${providerId}`, window.location.origin));
   };
 
   const handleSync = async () => {

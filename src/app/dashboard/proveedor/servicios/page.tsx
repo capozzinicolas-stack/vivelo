@@ -42,18 +42,20 @@ export default function ProveedorServiciosPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [policies, setPolicies] = useState<CancellationPolicy[]>([]);
 
-  const loadUnreadCounts = useCallback(async () => {
-    if (!user) return;
-    try {
-      const comments = await getServiceCommentsByProvider(user.id, { unreadOnly: true, activeOnly: true });
-      const counts: Record<string, number> = {};
-      for (const c of comments) {
-        counts[c.service_id] = (counts[c.service_id] || 0) + 1;
-      }
-      setUnreadByService(counts);
-    } catch (err) {
-      console.warn('[ProveedorServicios] Unread counts failed:', err);
-    }
+  // Cadena de promesas: setState solo en callback asincrono
+  const loadUnreadCounts = useCallback(() => {
+    if (!user) return Promise.resolve();
+    return getServiceCommentsByProvider(user.id, { unreadOnly: true, activeOnly: true })
+      .then((comments) => {
+        const counts: Record<string, number> = {};
+        for (const c of comments) {
+          counts[c.service_id] = (counts[c.service_id] || 0) + 1;
+        }
+        setUnreadByService(counts);
+      })
+      .catch((err) => {
+        console.warn('[ProveedorServicios] Unread counts failed:', err);
+      });
   }, [user]);
 
   useEffect(() => {

@@ -57,11 +57,15 @@ export function ExitIntentPopup() {
   const [open, setOpen] = useState(false);
   const { email, setEmail, status, errorMsg, handleSubmit } = useNewsletterSubscribe();
 
-  useEffect(() => {
+  // Abrir cuando se dispara el exit intent (ajuste de estado durante el render).
+  // triggered solo cambia en cliente (eventos), asi que leer localStorage aqui es seguro.
+  const [prevTriggered, setPrevTriggered] = useState(false);
+  if (triggered !== prevTriggered) {
+    setPrevTriggered(triggered);
     if (triggered && !isNewsletterSubscribed()) {
       setOpen(true);
     }
-  }, [triggered]);
+  }
 
   useEffect(() => {
     if (status === 'success') {

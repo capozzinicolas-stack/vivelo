@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useIsClient } from '@/hooks/use-is-client';
 import { UserRole } from '@/types/database';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,24 +31,39 @@ export function RegisterForm() {
   const redirectTo = searchParams.get('redirect');
 
   // Auto-select role from ?role= param (e.g. from landing page)
-  useEffect(() => {
-    const roleParam = searchParams.get('role');
+  // Ajuste de estado durante el render cuando cambia el param (sin effect)
+  const roleParam = searchParams.get('role');
+  const [prevRoleParam, setPrevRoleParam] = useState<string | null>(null);
+  if (roleParam !== prevRoleParam) {
+    setPrevRoleParam(roleParam);
     if (roleParam === 'provider' || roleParam === 'client') {
       setRole(roleParam);
     }
-  }, [searchParams]);
+  }
 
-  // Capture ?ref= param and store in localStorage
-  useEffect(() => {
-    const refParam = searchParams.get('ref');
-    if (refParam) {
-      setReferralCode(refParam);
-      localStorage.setItem('vivelo-referral-code', refParam);
-    } else {
-      const stored = localStorage.getItem('vivelo-referral-code');
-      if (stored) setReferralCode(stored);
+  // Capture ?ref= param (state) — solo en cliente para no romper la hidratacion
+  const isClient = useIsClient();
+  const refParam = searchParams.get('ref');
+  const referralKey = isClient ? `ref:${refParam ?? ''}` : null;
+  const [prevReferralKey, setPrevReferralKey] = useState<string | null>(null);
+  if (referralKey !== prevReferralKey) {
+    setPrevReferralKey(referralKey);
+    if (isClient) {
+      if (refParam) {
+        setReferralCode(refParam);
+      } else {
+        const stored = localStorage.getItem('vivelo-referral-code');
+        if (stored) setReferralCode(stored);
+      }
     }
-  }, [searchParams]);
+  }
+
+  // Persist ?ref= param in localStorage
+  useEffect(() => {
+    if (refParam) {
+      localStorage.setItem('vivelo-referral-code', refParam);
+    }
+  }, [refParam]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

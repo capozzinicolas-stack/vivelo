@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useSyncExternalStore } from 'react';
 import { Share2, MessageCircle, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,6 +10,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
+
+const noopSubscribe = () => () => {};
 
 interface ShareButtonProps {
   url: string;
@@ -35,13 +37,14 @@ function XIcon() {
 
 export function ShareButton({ url, title, text }: ShareButtonProps) {
   const { toast } = useToast();
-  const [canNativeShare, setCanNativeShare] = useState(false);
+  // false en SSR/hidratacion, luego detecta navigator.share (sin mismatch)
+  const canNativeShare = useSyncExternalStore(
+    noopSubscribe,
+    () => typeof navigator !== 'undefined' && !!navigator.share,
+    () => false,
+  );
 
   const fullUrl = `${process.env.NEXT_PUBLIC_SITE_URL || 'https://solovivelo.com'}${url}`;
-
-  useEffect(() => {
-    setCanNativeShare(typeof navigator !== 'undefined' && !!navigator.share);
-  }, []);
 
   const handleNativeShare = async () => {
     try {

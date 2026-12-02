@@ -74,12 +74,12 @@ export function ProviderSummaryDialog({
   const { toast } = useToast();
   const [data, setData] = useState<ProviderSummaryData | null>(null);
   const [loading, setLoading] = useState(false);
+  // Momento de la carga, usado para evaluar si Early Adopter sigue vigente
+  const [loadedAt, setLoadedAt] = useState(0);
 
   useEffect(() => {
-    if (!open || !providerId) {
-      setData(null);
-      return;
-    }
+    // Cerrado: data ya es null (estado inicial o limpiado en el cleanup)
+    if (!open || !providerId) return;
     let cancelled = false;
     const load = async () => {
       setLoading(true);
@@ -97,7 +97,10 @@ export function ProviderSummaryDialog({
           return;
         }
         const json = await res.json();
-        if (!cancelled) setData(json as ProviderSummaryData);
+        if (!cancelled) {
+          setData(json as ProviderSummaryData);
+          setLoadedAt(Date.now());
+        }
       } catch {
         if (!cancelled) {
           toast({ title: 'Error', description: 'Error de red', variant: 'destructive' });
@@ -109,6 +112,8 @@ export function ProviderSummaryDialog({
     load();
     return () => {
       cancelled = true;
+      // Al cerrar o cambiar de proveedor se descarta el resumen anterior
+      setData(null);
     };
   }, [open, providerId, toast]);
 
@@ -150,7 +155,7 @@ export function ProviderSummaryDialog({
                     <Badge variant="outline">No verificado</Badge>
                   )}
                   {data.profile.early_adopter_ends_at &&
-                    new Date(data.profile.early_adopter_ends_at).getTime() > Date.now() && (
+                    new Date(data.profile.early_adopter_ends_at).getTime() > loadedAt && (
                       <Badge className="bg-amber-100 text-amber-800">
                         <Clock className="h-3 w-3 mr-1" />
                         Early Adopter

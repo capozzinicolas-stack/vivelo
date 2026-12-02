@@ -82,20 +82,12 @@ export default function AdminDashboard() {
   const [usersTotal, setUsersTotal] = useState(0);
   const [usersPage, setUsersPage] = useState(1);
 
-  const fetchStats = useCallback(async (current: PeriodRange, previous: PeriodRange) => {
-    setLoading(true);
+  // Nota: setLoading(true) se hace en el estado inicial y en handlePeriodChange.
+  // Todos los setState ocurren dentro del callback .then (asincrono).
+  const fetchStats = useCallback((current: PeriodRange, previous: PeriodRange) => {
     const supabase = createClient();
 
-    const [
-      usersRes,
-      servicesRes,
-      bookingsRes,
-      commissionsRes,
-      prevUsersRes,
-      prevServicesRes,
-      prevBookingsRes,
-      prevCommissionsRes,
-    ] = await Promise.all([
+    return Promise.all([
       // Current period counts
       supabase.from('profiles').select('id', { count: 'exact', head: true })
         .gte('created_at', current.start).lte('created_at', current.end),
@@ -116,33 +108,42 @@ export default function AdminDashboard() {
       supabase.from('bookings').select('commission')
         .in('status', ['confirmed', 'completed'])
         .gte('created_at', previous.start).lte('created_at', previous.end),
-    ]);
+    ]).then(([
+      usersRes,
+      servicesRes,
+      bookingsRes,
+      commissionsRes,
+      prevUsersRes,
+      prevServicesRes,
+      prevBookingsRes,
+      prevCommissionsRes,
+    ]) => {
+      const currentCommissions = (commissionsRes.data || []).reduce((sum, b) => sum + (b.commission || 0), 0);
+      const prevCommissions = (prevCommissionsRes.data || []).reduce((sum, b) => sum + (b.commission || 0), 0);
 
-    const currentCommissions = (commissionsRes.data || []).reduce((sum, b) => sum + (b.commission || 0), 0);
-    const prevCommissions = (prevCommissionsRes.data || []).reduce((sum, b) => sum + (b.commission || 0), 0);
+      const currentStats: DashboardStats = {
+        totalUsers: usersRes.count ?? 0,
+        totalServices: servicesRes.count ?? 0,
+        totalBookings: bookingsRes.count ?? 0,
+        totalCommissions: currentCommissions,
+      };
 
-    const currentStats: DashboardStats = {
-      totalUsers: usersRes.count ?? 0,
-      totalServices: servicesRes.count ?? 0,
-      totalBookings: bookingsRes.count ?? 0,
-      totalCommissions: currentCommissions,
-    };
-
-    setStats(currentStats);
-    setTrends({
-      users: calcTrend(currentStats.totalUsers, prevUsersRes.count ?? 0),
-      services: calcTrend(currentStats.totalServices, prevServicesRes.count ?? 0),
-      bookings: calcTrend(currentStats.totalBookings, prevBookingsRes.count ?? 0),
-      commissions: calcTrend(currentStats.totalCommissions, prevCommissions),
+      setStats(currentStats);
+      setTrends({
+        users: calcTrend(currentStats.totalUsers, prevUsersRes.count ?? 0),
+        services: calcTrend(currentStats.totalServices, prevServicesRes.count ?? 0),
+        bookings: calcTrend(currentStats.totalBookings, prevBookingsRes.count ?? 0),
+        commissions: calcTrend(currentStats.totalCommissions, prevCommissions),
+      });
+      setLoading(false);
     });
-    setLoading(false);
   }, []);
 
-  const fetchBookings = useCallback(async (range: PeriodRange, page: number) => {
+  const fetchBookings = useCallback((range: PeriodRange, page: number) => {
     const supabase = createClient();
     const offset = (page - 1) * PAGE_SIZE;
 
-    const [dataRes, countRes] = await Promise.all([
+    return Promise.all([
       supabase.from('bookings')
         .select('id, event_date, status, total, created_at, service:services(title), client:profiles!client_id(full_name)')
         .gte('created_at', range.start).lte('created_at', range.end)
@@ -150,17 +151,17 @@ export default function AdminDashboard() {
         .range(offset, offset + PAGE_SIZE - 1),
       supabase.from('bookings').select('id', { count: 'exact', head: true })
         .gte('created_at', range.start).lte('created_at', range.end),
-    ]);
-
-    setBookings((dataRes.data || []) as unknown as BookingRow[]);
-    setBookingsTotal(countRes.count ?? 0);
+    ]).then(([dataRes, countRes]) => {
+      setBookings((dataRes.data || []) as unknown as BookingRow[]);
+      setBookingsTotal(countRes.count ?? 0);
+    });
   }, []);
 
-  const fetchUsers = useCallback(async (range: PeriodRange, page: number) => {
+  const fetchUsers = useCallback((range: PeriodRange, page: number) => {
     const supabase = createClient();
     const offset = (page - 1) * PAGE_SIZE;
 
-    const [dataRes, countRes] = await Promise.all([
+    return Promise.all([
       supabase.from('profiles')
         .select('id, full_name, role, created_at')
         .gte('created_at', range.start).lte('created_at', range.end)
@@ -168,22 +169,20 @@ export default function AdminDashboard() {
         .range(offset, offset + PAGE_SIZE - 1),
       supabase.from('profiles').select('id', { count: 'exact', head: true })
         .gte('created_at', range.start).lte('created_at', range.end),
-    ]);
-
-    setUsers(await withProfileContacts(supabase, (dataRes.data || []) as UserRow[]));
-    setUsersTotal(countRes.count ?? 0);
+    ]).then(async ([dataRes, countRes]) => {
+      setUsers(await withProfileContacts(supabase, (dataRes.data || []) as UserRow[]));
+      setUsersTotal(countRes.count ?? 0);
+    });
   }, []);
 
-  // Initial load + period change
+  // Initial load + period change (stats). Las tablas se cargan en los efectos
+  // de paginacion, que tambien dependen de currentRange; el reset de paginas
+  // a 1 se hace en handlePeriodChange.
   useEffect(() => {
     fetchStats(currentRange, previousRange);
-    setBookingsPage(1);
-    setUsersPage(1);
-    fetchBookings(currentRange, 1);
-    fetchUsers(currentRange, 1);
-  }, [currentRange, previousRange, fetchStats, fetchBookings, fetchUsers]);
+  }, [currentRange, previousRange, fetchStats]);
 
-  // Pagination changes
+  // Pagination changes (+ period change)
   useEffect(() => {
     fetchBookings(currentRange, bookingsPage);
   }, [bookingsPage, currentRange, fetchBookings]);
@@ -193,6 +192,9 @@ export default function AdminDashboard() {
   }, [usersPage, currentRange, fetchUsers]);
 
   const handlePeriodChange = useCallback((current: PeriodRange, previous: PeriodRange, label: string) => {
+    setLoading(true);
+    setBookingsPage(1);
+    setUsersPage(1);
     setCurrentRange(current);
     setPreviousRange(previous);
     setPeriodLabel(label);

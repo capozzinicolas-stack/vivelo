@@ -27,6 +27,11 @@ const PERIODS = [
 
 type MonthlySortKey = 'month' | 'bookings' | 'revenue' | 'commissions' | 'margin';
 
+function SortIcon({ col, sortKey, sortDir }: { col: MonthlySortKey; sortKey: MonthlySortKey; sortDir: 'asc' | 'desc' }) {
+  if (sortKey !== col) return <ArrowUpDown className="h-3 w-3 ml-1 inline" />;
+  return sortDir === 'asc' ? <ArrowUp className="h-3 w-3 ml-1 inline" /> : <ArrowDown className="h-3 w-3 ml-1 inline" />;
+}
+
 interface FiscalRecord {
   provider_id: string;
   regimen_fiscal: RegimenFiscal;
@@ -302,11 +307,6 @@ export default function AdminFinanzasPage() {
     else { setSortKey(key); setSortDir('desc'); }
   };
 
-  const SortIcon = ({ col }: { col: MonthlySortKey }) => {
-    if (sortKey !== col) return <ArrowUpDown className="h-3 w-3 ml-1 inline" />;
-    return sortDir === 'asc' ? <ArrowUp className="h-3 w-3 ml-1 inline" /> : <ArrowDown className="h-3 w-3 ml-1 inline" />;
-  };
-
   if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin" /></div>;
 
   return (
@@ -405,20 +405,20 @@ export default function AdminFinanzasPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('month')}>
-                      Mes <SortIcon col="month" />
+                      Mes <SortIcon col="month" sortKey={sortKey} sortDir={sortDir} />
                     </TableHead>
                     <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('bookings')}>
-                      Reservas <SortIcon col="bookings" />
+                      Reservas <SortIcon col="bookings" sortKey={sortKey} sortDir={sortDir} />
                     </TableHead>
                     <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('revenue')}>
-                      GMV <SortIcon col="revenue" />
+                      GMV <SortIcon col="revenue" sortKey={sortKey} sortDir={sortDir} />
                     </TableHead>
                     <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('commissions')}>
-                      Revenue <SortIcon col="commissions" />
+                      Revenue <SortIcon col="commissions" sortKey={sortKey} sortDir={sortDir} />
                     </TableHead>
                     <TableHead>A Proveedores</TableHead>
                     <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('margin')}>
-                      Margen % <SortIcon col="margin" />
+                      Margen % <SortIcon col="margin" sortKey={sortKey} sortDir={sortDir} />
                     </TableHead>
                   </TableRow>
                 </TableHeader>

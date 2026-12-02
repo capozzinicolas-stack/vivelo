@@ -65,22 +65,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     const hash = window.location.hash;
     if (hash && hash.includes('type=recovery') && !window.location.pathname.startsWith('/reset-password')) {
-      window.location.href = '/reset-password' + hash;
+      window.location.assign(new URL('/reset-password' + hash, window.location.origin));
     }
   }, []);
 
   useEffect(() => {
-    if (isMockMode) {
-      // Default to client user in mock mode
-      const savedRole = typeof window !== 'undefined' ? localStorage.getItem('vivelo-mock-role') : null;
-      const defaultUser = mockUsers.find(u => u.role === (savedRole || 'client')) || mockUsers[0];
-      setUser(defaultUser);
-      setLoading(false);
-      return;
-    }
-
-    // Real Supabase auth
     const initAuth = async () => {
+      if (isMockMode) {
+        // Default to client user in mock mode
+        const savedRole = typeof window !== 'undefined' ? localStorage.getItem('vivelo-mock-role') : null;
+        const defaultUser = mockUsers.find(u => u.role === (savedRole || 'client')) || mockUsers[0];
+        setUser(defaultUser);
+        setLoading(false);
+        return;
+      }
+
+      // Real Supabase auth
       try {
         const { createClient } = await import('@/lib/supabase/client');
         const supabase = createClient();

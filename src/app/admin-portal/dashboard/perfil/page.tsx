@@ -72,7 +72,7 @@ export default function AdminPerfilPage() {
 
       // If forced change, redirect to dashboard
       if (mustChange) {
-        window.location.href = '/dashboard';
+        window.location.assign(new URL('/dashboard', window.location.origin));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al cambiar la contrasena');

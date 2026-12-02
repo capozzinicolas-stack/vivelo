@@ -1,5 +1,6 @@
 'use client';
 
+import { createElement } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Star, User } from 'lucide-react';
@@ -28,7 +29,7 @@ export function ServiceCard({ service }: { service: Service }) {
           <div className={`h-48 w-full flex items-center justify-center ${cat ? cat.color.replace('text-', 'bg-').split(' ')[0] : 'bg-gray-200'}`}>
             {cat && (
               <div className={`w-16 h-16 rounded-xl flex items-center justify-center ${cat.color}`}>
-                <CatIcon className="h-8 w-8" />
+                {createElement(CatIcon, { className: 'h-8 w-8' })}
               </div>
             )}
           </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { checkVendorAvailability, getClientEventNames, incrementServiceViewCount } from '@/lib/supabase/queries';
@@ -61,17 +61,20 @@ export function ServiceDetailClient({ service, provider, bookingCount, activeCam
   const [guests, setGuests] = useState(service.min_guests);
 
   // Bug fix: reset endTime when startTime moves past it (stale state)
-  useEffect(() => {
+  // Ajuste de estado durante el render cuando cambia startTime (sin effect)
+  const [prevStartTime, setPrevStartTime] = useState(startTime);
+  if (startTime !== prevStartTime) {
+    setPrevStartTime(startTime);
     if (endTime <= startTime) {
       // Pick the next available slot after startTime
       const next = TIME_SLOTS.find(t => t.value > startTime);
       if (next) setEndTime(next.value);
     }
-  }, [startTime]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
   const [selectedExtras, setSelectedExtras] = useState<SelectedExtraItem[]>([]);
   const [notes, setNotes] = useState('');
   const [eventName, setEventName] = useState('');
-  const [existingEventNames, setExistingEventNames] = useState<string[]>([]);
+  const [dbEventNames, setDbEventNames] = useState<{ userId: string; names: string[] } | null>(null);
   const [eventNameOpen, setEventNameOpen] = useState(false);
   const [availabilityStatus, setAvailabilityStatus] = useState<{ checking: boolean; available: boolean | null; reason: string }>({ checking: false, available: null, reason: '' });
 
@@ -81,17 +84,24 @@ export function ServiceDetailClient({ service, provider, bookingCount, activeCam
     trackViewItem({ id: service.id, title: service.title, category: service.category, base_price: service.base_price });
   }, [service.id, service.title, service.category, service.base_price]);
 
+  // Nombres de evento del cliente en DB (solo el fetch vive en el effect)
   useEffect(() => {
+    if (!user) return;
+    const userId = user.id;
+    getClientEventNames(userId).then(names => {
+      setDbEventNames({ userId, names });
+    });
+  }, [user]);
+
+  // Estado derivado: nombres de DB (si hay usuario) + nombres del carrito
+  const existingEventNames = useMemo(() => {
     const cartNames = Array.from(new Set(items.map(i => i.event_name).filter(Boolean) as string[]));
     if (user) {
-      getClientEventNames(user.id).then(dbNames => {
-        const merged = Array.from(new Set([...dbNames, ...cartNames]));
-        setExistingEventNames(merged);
-      });
-    } else {
-      setExistingEventNames(cartNames);
+      const dbNames = dbEventNames && dbEventNames.userId === user.id ? dbEventNames.names : [];
+      return Array.from(new Set([...dbNames, ...cartNames]));
     }
-  }, [user, items]);
+    return cartNames;
+  }, [user, items, dbEventNames]);
 
   // When guests or hours change, adjust selected extras that depend on them
   const extras = service.extras || [];
@@ -100,7 +110,16 @@ export function ServiceDetailClient({ service, provider, bookingCount, activeCam
   const isPerUnit = !isPerHour && !isPerEvento; // por persona
   const hasBaseEventHours = !!service.base_event_hours && (isPerEvento || isPerUnit);
 
-  useEffect(() => {
+  // Ajuste de estado durante el render cuando cambian invitados/horario/servicio (sin effect)
+  const [prevExtrasDeps, setPrevExtrasDeps] = useState({ guests, startTime, endTime, service, isPerHour });
+  if (
+    prevExtrasDeps.guests !== guests ||
+    prevExtrasDeps.startTime !== startTime ||
+    prevExtrasDeps.endTime !== endTime ||
+    prevExtrasDeps.service !== service ||
+    prevExtrasDeps.isPerHour !== isPerHour
+  ) {
+    setPrevExtrasDeps({ guests, startTime, endTime, service, isPerHour });
     const svcExtras = service.extras || [];
     setSelectedExtras(prev => prev.map(sel => {
       const extra = svcExtras.find(e => e.id === sel.extra_id);
@@ -118,16 +137,30 @@ export function ServiceDetailClient({ service, provider, bookingCount, activeCam
       }
       return sel;
     }));
-  }, [guests, startTime, endTime, service, isPerHour]);
+  }
 
   // Real-time availability check when date/time changes
-  useEffect(() => {
+  // Parte sincrona (reset / checking=true) como ajuste de estado durante el render
+  const [prevAvailabilityDeps, setPrevAvailabilityDeps] = useState({ date, startTime, endTime, service, provider, isPerHour });
+  if (
+    prevAvailabilityDeps.date !== date ||
+    prevAvailabilityDeps.startTime !== startTime ||
+    prevAvailabilityDeps.endTime !== endTime ||
+    prevAvailabilityDeps.service !== service ||
+    prevAvailabilityDeps.provider !== provider ||
+    prevAvailabilityDeps.isPerHour !== isPerHour
+  ) {
+    setPrevAvailabilityDeps({ date, startTime, endTime, service, provider, isPerHour });
     if (!date) {
       setAvailabilityStatus({ checking: false, available: null, reason: '' });
-      return;
+    } else {
+      setAvailabilityStatus(prev => ({ ...prev, checking: true }));
     }
+  }
 
-    setAvailabilityStatus(prev => ({ ...prev, checking: true }));
+  // Parte asincrona: consulta de disponibilidad (setState solo en callbacks)
+  useEffect(() => {
+    if (!date) return;
 
     const eventDate = format(date, 'yyyy-MM-dd');
     const buffers = resolveBuffers(service, provider ?? undefined);

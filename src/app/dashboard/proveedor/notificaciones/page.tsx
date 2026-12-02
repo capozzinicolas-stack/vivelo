@@ -23,16 +23,19 @@ export default function ProviderNotificacionesPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await getNotifications(user!.id);
-      setNotifications(data);
-    } catch (err) {
-      console.error('Error loading notifications:', err);
-    }
-    setLoading(false);
-  }, [user]);
+  // Sin setState sincrono (loading inicia en true); solo se llama desde el efecto
+  const loadData = useCallback(() =>
+    Promise.resolve()
+      .then(() => getNotifications(user!.id))
+      .then((data) => {
+        setNotifications(data);
+      })
+      .catch((err) => {
+        console.error('Error loading notifications:', err);
+      })
+      .then(() => {
+        setLoading(false);
+      }), [user]);
 
   useEffect(() => {
     if (user?.id) loadData();

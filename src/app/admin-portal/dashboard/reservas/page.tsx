@@ -38,6 +38,13 @@ const tabLabels: Record<string, string> = { all: 'Todas', pending: 'Pendientes',
 
 type SortKey = 'event_date' | 'guest_count' | 'total' | 'commission';
 
+function SortIcon({ col, sortKey, sortDir }: { col: SortKey; sortKey: SortKey; sortDir: 'asc' | 'desc' }) {
+  if (sortKey !== col) return <ArrowUpDown className="h-3 w-3 ml-1 inline" />;
+  return sortDir === 'asc'
+    ? <ArrowUp className="h-3 w-3 ml-1 inline" />
+    : <ArrowDown className="h-3 w-3 ml-1 inline" />;
+}
+
 export default function AdminReservasPage() {
   const [tab, setTab] = useState('all');
   const [page, setPage] = useState(1);
@@ -56,7 +63,13 @@ export default function AdminReservasPage() {
     getAllBookings().then(setBookings).finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => { setPage(1); }, [tab, search, providerFilter, dateFrom, dateTo]);
+  // Volver a la pagina 1 cuando cambian los filtros (ajuste de estado durante render, sin efecto)
+  const filterDeps = [tab, search, providerFilter, dateFrom, dateTo];
+  const [prevFilterDeps, setPrevFilterDeps] = useState(filterDeps);
+  if (filterDeps.some((d, i) => !Object.is(d, prevFilterDeps[i]))) {
+    setPrevFilterDeps(filterDeps);
+    setPage(1);
+  }
 
   const providers = useMemo(() => {
     const names = bookings.map(b => b.provider?.full_name).filter(Boolean) as string[];
@@ -140,13 +153,6 @@ export default function AdminReservasPage() {
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortKey(key); setSortDir('asc'); }
-  };
-
-  const SortIcon = ({ col }: { col: SortKey }) => {
-    if (sortKey !== col) return <ArrowUpDown className="h-3 w-3 ml-1 inline" />;
-    return sortDir === 'asc'
-      ? <ArrowUp className="h-3 w-3 ml-1 inline" />
-      : <ArrowDown className="h-3 w-3 ml-1 inline" />;
   };
 
   if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin" role="status" aria-label="Cargando reservas" /></div>;
@@ -272,16 +278,16 @@ export default function AdminReservasPage() {
                   <TableHead>Cliente</TableHead>
                   <TableHead className="hidden md:table-cell">Proveedor</TableHead>
                   <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('event_date')}>
-                    Fecha <SortIcon col="event_date" />
+                    Fecha <SortIcon col="event_date" sortKey={sortKey} sortDir={sortDir} />
                   </TableHead>
                   <TableHead className="hidden md:table-cell cursor-pointer select-none" onClick={() => toggleSort('guest_count')}>
-                    Invitados <SortIcon col="guest_count" />
+                    Invitados <SortIcon col="guest_count" sortKey={sortKey} sortDir={sortDir} />
                   </TableHead>
                   <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('total')}>
-                    Total <SortIcon col="total" />
+                    Total <SortIcon col="total" sortKey={sortKey} sortDir={sortDir} />
                   </TableHead>
                   <TableHead className="hidden md:table-cell cursor-pointer select-none" onClick={() => toggleSort('commission')}>
-                    Comision <SortIcon col="commission" />
+                    Comision <SortIcon col="commission" sortKey={sortKey} sortDir={sortDir} />
                   </TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead>Acciones</TableHead>

@@ -121,24 +121,34 @@ export default function AdminReferidosPage() {
   // Provider summary dialog
   const [summaryProviderId, setSummaryProviderId] = useState<string | null>(null);
 
-  const loadProviders = useCallback(async () => {
+  // Fetch sin setState sincrono (seguro para el efecto inicial; loading ya inicia en true)
+  const fetchProviders = useCallback(
+    () =>
+      fetch('/api/admin/referrals')
+        .then(async (res) => {
+          if (res.ok) {
+            const { data } = await res.json();
+            setProviders(data || []);
+          }
+        })
+        .catch(() => {
+          toast({ title: 'Error', description: 'No se pudo cargar la lista', variant: 'destructive' });
+        })
+        .finally(() => {
+          setLoading(false);
+        }),
+    [toast],
+  );
+
+  // Recarga desde handlers: muestra el spinner y vuelve a cargar
+  const loadProviders = useCallback(() => {
     setLoading(true);
-    try {
-      const res = await fetch('/api/admin/referrals');
-      if (res.ok) {
-        const { data } = await res.json();
-        setProviders(data || []);
-      }
-    } catch {
-      toast({ title: 'Error', description: 'No se pudo cargar la lista', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+    return fetchProviders();
+  }, [fetchProviders]);
 
   useEffect(() => {
-    loadProviders();
-  }, [loadProviders]);
+    fetchProviders();
+  }, [fetchProviders]);
 
   const loadDetail = async (providerId: string) => {
     setDetailLoading(true);

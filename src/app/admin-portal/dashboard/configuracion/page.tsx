@@ -137,31 +137,39 @@ export default function AdminConfiguracionPage() {
   const [newColumn, setNewColumn] = useState('');
   const [newRow, setNewRow] = useState('');
 
-  const loadPolicies = useCallback(async () => {
-    try {
-      const data = await getCancellationPolicies();
-      setPolicies(data);
-    } catch {
-      toast({ title: 'Error cargando configuracion', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+  // Cadena de promesas: los setState ocurren en callbacks asincronos
+  const loadPolicies = useCallback(
+    () =>
+      getCancellationPolicies()
+        .then((data) => {
+          setPolicies(data);
+        })
+        .catch(() => {
+          toast({ title: 'Error cargando configuracion', variant: 'destructive' });
+        })
+        .finally(() => {
+          setLoading(false);
+        }),
+    [toast],
+  );
 
   useEffect(() => { loadPolicies(); }, [loadPolicies]);
 
   // Load field definitions
-  const loadFieldDefinitions = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/catalog/fields');
-      if (res.ok) {
-        const data = await res.json();
-        setAllFieldDefs(data.fields || []);
-      }
-    } catch {
-      // Non-critical
-    }
-  }, []);
+  const loadFieldDefinitions = useCallback(
+    () =>
+      fetch('/api/admin/catalog/fields')
+        .then(async (res) => {
+          if (res.ok) {
+            const data = await res.json();
+            setAllFieldDefs(data.fields || []);
+          }
+        })
+        .catch(() => {
+          // Non-critical
+        }),
+    [],
+  );
 
   useEffect(() => { loadFieldDefinitions(); }, [loadFieldDefinitions]);
 

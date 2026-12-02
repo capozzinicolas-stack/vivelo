@@ -7,7 +7,7 @@ import LinkExtension from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
 import Youtube from '@tiptap/extension-youtube';
-import { useRef, useEffect, useCallback } from 'react';
+import { useRef, useEffect, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
@@ -55,6 +55,8 @@ export function RichTextEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isUpdatingRef = useRef(false);
   const uploadingRef = useRef(false);
+  // Espejo en estado de uploadingRef para mostrar el spinner en el render
+  const [uploading, setUploading] = useState(false);
 
   const editor = useEditor({
     extensions: [
@@ -119,6 +121,7 @@ export function RichTextEditor({
   const handleImage = useCallback(async (file: File) => {
     if (!editor || !onImageUpload || uploadingRef.current) return;
     uploadingRef.current = true;
+    setUploading(true);
     try {
       const url = await onImageUpload(file);
       editor.chain().focus().setImage({ src: url }).run();
@@ -126,6 +129,7 @@ export function RichTextEditor({
       console.error('Error uploading image');
     }
     uploadingRef.current = false;
+    setUploading(false);
   }, [editor, onImageUpload]);
 
   const handleYoutube = useCallback(() => {
@@ -253,7 +257,7 @@ export function RichTextEditor({
                 onClick={() => fileInputRef.current?.click()}
                 title="Insertar imagen"
               >
-                {uploadingRef.current ? (
+                {uploading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <ImagePlus className="h-4 w-4" />

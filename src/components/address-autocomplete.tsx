@@ -6,6 +6,7 @@ import { VIVELO_ZONES } from '@/lib/constants';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { MapPin } from 'lucide-react';
+import { useIsClient } from '@/hooks/use-is-client';
 
 interface AddressAutocompleteProps {
   value?: string;
@@ -53,16 +54,18 @@ export function AddressAutocomplete({
   const autocompleteRef = useRef<google.maps.places.Autocomplete | null>(null);
   const [showManualZone, setShowManualZone] = useState(false);
   const [localValue, setLocalValue] = useState(value);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => { setMounted(true); }, []);
+  const mounted = useIsClient();
 
   // Zona actual para el blur diferido
   const zoneRef = useRef(zone);
   useEffect(() => { zoneRef.current = zone; }, [zone]);
 
-  // Sync external value
-  useEffect(() => { setLocalValue(value); }, [value]);
+  // Sync external value (ajuste de estado durante el render al cambiar la prop)
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setLocalValue(value);
+  }
 
   // Load Google Places and attach to input after mount
   useEffect(() => {

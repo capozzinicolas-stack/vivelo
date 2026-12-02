@@ -39,9 +39,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const [fieldDefinitions, setFieldDefinitions] = useState<CategoryFieldDefinition[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchCatalog = async () => {
-    try {
-      const res = await fetch('/api/admin/catalog');
+  // Cadena de promesas (setState solo en callbacks) para poder llamarla desde un effect
+  const fetchCatalog = (): Promise<void> =>
+    fetch('/api/admin/catalog')
+    .then(async (res) => {
       if (res.ok) {
         const data = await res.json();
         setCategories(data.categories || []);
@@ -91,7 +92,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           is_active: true,
         })));
       }
-    } catch {
+    })
+    .catch(async () => {
       // Fallback to static data
       const { categories: staticCats } = await import('@/data/categories');
       const { VIVELO_ZONES } = await import('@/lib/constants');
@@ -122,10 +124,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         sort_order: i + 1,
         is_active: true,
       })));
-    } finally {
+    })
+    .finally(() => {
       setLoading(false);
-    }
-  };
+    });
 
   useEffect(() => { fetchCatalog(); }, []);
 

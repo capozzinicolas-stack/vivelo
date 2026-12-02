@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { trackAddToCart } from '@/lib/analytics';
+import { useIsClient } from '@/hooks/use-is-client';
 
 export interface CartItemExtra {
   extra_id: string;
@@ -90,11 +91,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate from localStorage on mount
-  useEffect(() => {
-    setItems(loadCart());
+  // Hydrate from localStorage on mount.
+  // useIsClient es false en SSR y en el render de hidratacion (sin mismatch);
+  // al pasar a true se carga el carrito una sola vez (ajuste de estado en render).
+  const isClient = useIsClient();
+  if (isClient && !hydrated) {
     setHydrated(true);
-  }, []);
+    setItems(loadCart());
+  }
 
   // Persist to localStorage on changes (after hydration)
   useEffect(() => {

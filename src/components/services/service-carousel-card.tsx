@@ -1,5 +1,6 @@
 'use client';
 
+import { createElement } from 'react';
 import Link from 'next/link';
 import { Star, User } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -37,7 +38,7 @@ export function ServiceCarouselCard({ service, badge, originalPrice, discountedP
             <div className={`h-36 md:h-44 w-full flex items-center justify-center ${cat ? cat.color.replace('text-', 'bg-').split(' ')[0] : 'bg-gray-200'}`}>
               {cat && (
                 <div className={`w-10 h-10 md:w-14 md:h-14 rounded-xl flex items-center justify-center ${cat.color}`}>
-                  <CatIcon className="h-5 w-5 md:h-7 md:w-7" />
+                  {createElement(CatIcon, { className: 'h-5 w-5 md:h-7 md:w-7' })}
                 </div>
               )}
             </div>

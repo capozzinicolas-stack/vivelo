@@ -36,26 +36,41 @@ export function ServiceCommentDialog({ serviceId, serviceTitle, open, onOpenChan
   const [editText, setEditText] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const loadComments = useCallback(async () => {
-    if (!serviceId) return;
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/admin/services/${serviceId}/comments`);
-      if (!res.ok) throw new Error('No se pudieron cargar los comentarios');
-      const json = await res.json();
-      setComments((json.comments || []) as ServiceAdminComment[]);
-    } catch (err) {
-      toast({ title: 'Error', description: err instanceof Error ? err.message : 'Error cargando', variant: 'destructive' });
-    } finally {
-      setLoading(false);
+  // Reset del formulario + loading al abrir o cambiar de servicio
+  // (ajuste de estado durante el render en vez de setState en un effect)
+  const loadKey = open && serviceId ? serviceId : null;
+  const [prevLoadKey, setPrevLoadKey] = useState<string | null>(null);
+  if (loadKey !== prevLoadKey) {
+    setPrevLoadKey(loadKey);
+    if (loadKey) {
+      setCommentText('');
+      setCategory('sugerencia');
+      setEditingId(null);
+      setLoading(true);
     }
+  }
+
+  // Asume que loading ya se puso en true (ver bloque anterior)
+  const loadComments = useCallback(() => {
+    if (!serviceId) return Promise.resolve();
+    return fetch(`/api/admin/services/${serviceId}/comments`)
+      .then((res) => {
+        if (!res.ok) throw new Error('No se pudieron cargar los comentarios');
+        return res.json();
+      })
+      .then((json) => {
+        setComments((json.comments || []) as ServiceAdminComment[]);
+      })
+      .catch((err) => {
+        toast({ title: 'Error', description: err instanceof Error ? err.message : 'Error cargando', variant: 'destructive' });
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [serviceId, toast]);
 
   useEffect(() => {
     if (open && serviceId) {
-      setCommentText('');
-      setCategory('sugerencia');
-      setEditingId(null);
       loadComments();
     }
   }, [open, serviceId, loadComments]);
