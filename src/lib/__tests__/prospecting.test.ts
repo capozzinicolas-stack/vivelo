@@ -139,4 +139,15 @@ describe('placeToLead', () => {
     }, planned, 50);
     expect(lead.zone).toBe('estado-de-mexico');
   });
+
+  it('no truena si Google omite types en un addressComponent', () => {
+    const lead = placeToLead({
+      ...place,
+      addressComponents: [
+        { longText: '09000', shortText: '09000' } as never,
+        { longText: 'Ciudad de México', shortText: 'CDMX', types: ['administrative_area_level_1'] },
+      ],
+    }, planned, 50);
+    expect(lead.zone).toBe('ciudad-de-mexico');
+  });
 });

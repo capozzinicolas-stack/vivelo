@@ -32,7 +32,8 @@ const FIELD_MASK = [
 export interface PlaceAddressComponent {
   longText: string;
   shortText: string;
-  types: string[];
+  /** Google a veces omite `types` en algun componente */
+  types?: string[];
 }
 
 export interface PlaceResult {
@@ -108,7 +109,7 @@ export async function searchPlacesText(query: string, maxPages = 3): Promise<Tex
 /** Saca estado / municipio / localidad de los addressComponents */
 export function placeLocation(p: PlaceResult): { state: string; municipality: string; locality: string } {
   const comps = p.addressComponents || [];
-  const get = (type: string) => comps.find(c => c.types.includes(type))?.longText || '';
+  const get = (type: string) => comps.find(c => c.types?.includes(type))?.longText || '';
   const locality = get('locality');
   return {
     state: get('administrative_area_level_1'),

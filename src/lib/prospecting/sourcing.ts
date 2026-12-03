@@ -160,7 +160,15 @@ export async function runPlannedQuery(
     summary.results = places.length;
 
     const threshold = scoreThreshold();
-    const rows = places.map(p => placeToLead(p, planned, threshold));
+    // Un resultado raro de Google no debe tirar el lote completo
+    const rows: LeadRow[] = [];
+    for (const p of places) {
+      try {
+        rows.push(placeToLead(p, planned, threshold));
+      } catch (err) {
+        console.error('[Prospecting] Resultado ignorado', p.id, err instanceof Error ? err.message : err);
+      }
+    }
     const fresh = await filterNewLeads(supabase, rows);
     summary.duplicates = rows.length - fresh.length;
 
