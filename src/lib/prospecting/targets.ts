@@ -4,7 +4,8 @@
  * Cada target es un termino de busqueda en Google Maps ligado a una
  * categoria/subcategoria real del catalogo. `weight` reparte la meta de 100
  * proveedores: taquiza/catering 30, dulces/globos 20, mobiliario 20,
- * staff 15, DJ 15.
+ * staff 15, DJ 15, fotografia 8 (los pesos son relativos, no tienen que
+ * sumar 100).
  */
 
 export interface SourcingTarget {
@@ -25,6 +26,7 @@ export const SOURCING_TARGETS: SourcingTarget[] = [
   { key: 'meseros', category: 'STAFF', subcategory: 'MESEROS', term: 'meseros para eventos', weight: 9 },
   { key: 'bartender', category: 'STAFF', subcategory: 'BARTENDER', term: 'bartender para eventos', weight: 6 },
   { key: 'dj', category: 'AUDIO', subcategory: 'DJ', term: 'dj para fiestas', weight: 15 },
+  { key: 'fotografo', category: 'PHOTO_VIDEO', subcategory: 'FOTOGRAFIA', term: 'fotografo para eventos', weight: 8 },
 ];
 
 export interface SourcingArea {
