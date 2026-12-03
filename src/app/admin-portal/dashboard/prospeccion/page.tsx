@@ -10,8 +10,9 @@ import { Input } from '@/components/ui/input';
 import { PaginationControls } from '@/components/ui/pagination-controls';
 import { ExportButton } from '@/components/ui/export-button';
 import type { ExportColumn } from '@/lib/export';
-import { Loader2, Search, MapPin, ExternalLink, Instagram, AlertTriangle, Radar, Link2 } from 'lucide-react';
-import type { ProviderLead, LeadSourcingRun, LeadStatus } from '@/types/database';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Loader2, Search, MapPin, ExternalLink, Instagram, AlertTriangle, Radar, Link2, Send, MessageCircle, PauseCircle } from 'lucide-react';
+import type { ProviderLead, LeadSourcingRun, LeadStatus, LeadOutreachEvent } from '@/types/database';
 
 const STATUS_CONFIG: Record<LeadStatus, { label: string; className: string }> = {
   new: { label: 'Nuevo', className: 'bg-gray-100 text-gray-800' },
@@ -54,7 +55,20 @@ interface LeadsPayload {
     scoreThreshold: number;
     targets: Target[];
     areas: { municipality: string; zone: string }[];
+    outreach: { sendEnabled: boolean; templateSet: 'v1' | 'v2'; dailyCap: number; kapsoConfigured: boolean; webhookConfigured: boolean };
   };
+}
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+
+/** Resumen corto del estado de la cadencia de WhatsApp de un lead */
+function outreachLabel(lead: ProviderLead): { text: string; className: string } {
+  if (lead.opt_out_at) return { text: 'Pidio baja', className: 'text-red-700' };
+  if (lead.last_inbound_at) return { text: `Respondio ${shortDate(lead.last_inbound_at)}`, className: 'text-purple-700 font-medium' };
+  if (!lead.outreach_approved_at) return { text: 'Sin aprobar', className: 'text-muted-foreground' };
+  if (lead.outreach_step === 0) return { text: 'En cola', className: 'text-amber-700' };
+  const next = lead.next_action_at ? ` · sigue ${shortDate(lead.next_action_at)}` : '';
+  return { text: `Msg ${lead.outreach_step}/3${next}`, className: 'text-indigo-700' };
 }
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm';
@@ -89,6 +103,8 @@ export default function AdminProspeccionPage() {
   const [searchArea, setSearchArea] = useState('');
   const [running, setRunning] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [historyLead, setHistoryLead] = useState<ProviderLead | null>(null);
+  const [history, setHistory] = useState<LeadOutreachEvent[] | null>(null);
 
   const params = new URLSearchParams();
   if (statusFilter) params.set('status', statusFilter);
@@ -160,6 +176,48 @@ export default function AdminProspeccionPage() {
     }
   };
 
+  const outreachAction = async (lead: ProviderLead, action: 'approve' | 'stop') => {
+    if (action === 'stop' && !confirm(`¿Sacar a ${lead.business_name} de la secuencia de WhatsApp?`)) return;
+    setUpdatingId(lead.id);
+    try {
+      const res = await fetch(`/api/admin/leads/${lead.id}/outreach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error');
+      const outcome = json.result?.outcome;
+      toast({
+        title: action === 'stop' ? 'Fuera de la secuencia' : 'Aprobado',
+        description: action === 'stop' ? lead.business_name
+          : outcome === 'sent' ? 'Primer mensaje enviado por WhatsApp'
+          : outcome === 'failed' ? `No se pudo enviar: ${json.result.error}`
+          : 'En cola. Se envia cuando el envio este prendido.',
+        variant: outcome === 'failed' ? 'destructive' : undefined,
+      });
+      reload();
+    } catch (err) {
+      toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const openHistory = async (lead: ProviderLead) => {
+    setHistoryLead(lead);
+    setHistory(null);
+    try {
+      const res = await fetch(`/api/admin/leads/${lead.id}/outreach`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error');
+      setHistory(json.data);
+    } catch (err) {
+      setHistory([]);
+      toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
+    }
+  };
+
   const updateStatus = async (lead: ProviderLead, status: LeadStatus) => {
     setUpdatingId(lead.id);
     try {
@@ -203,6 +261,20 @@ export default function AdminProspeccionPage() {
         <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           Falta la llave <code className="mx-1">GOOGLE_PLACES_API_KEY</code> en Vercel. Sin ella el cron diario no busca.
+        </div>
+      )}
+
+      {payload && (
+        <div className={`flex items-start gap-2 rounded-md border p-3 text-sm ${payload.config.outreach.sendEnabled ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+          <MessageCircle className="h-4 w-4 mt-0.5 shrink-0" />
+          <div>
+            {payload.config.outreach.sendEnabled
+              ? <>Envio por WhatsApp <b>prendido</b>: los leads aprobados reciben mensajes (tope {payload.config.outreach.dailyCap}/dia).</>
+              : <>Envio por WhatsApp <b>apagado</b>: puedes aprobar leads y quedan en cola, pero no sale ningun mensaje hasta prender <code>OUTREACH_SEND_ENABLED</code>.</>}
+            {' '}Plantillas: {payload.config.outreach.templateSet === 'v2' ? 'nuevas (dia 0, 7 y 14)' : 'aprobadas (solo dia 0; los seguimientos esperan a las nuevas)'}.
+            {!payload.config.outreach.kapsoConfigured && <> Falta configurar Kapso.</>}
+            {!payload.config.outreach.webhookConfigured && <> Falta <code>KAPSO_WEBHOOK_SECRET</code> (sin el no se registran respuestas ni BAJA).</>}
+          </div>
         </div>
       )}
 
@@ -289,11 +361,12 @@ export default function AdminProspeccionPage() {
                       <TableHead>Google</TableHead>
                       <TableHead>Score</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>WhatsApp</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {(payload?.data || []).length === 0 && (
-                      <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Sin leads con estos filtros</TableCell></TableRow>
+                      <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Sin leads con estos filtros</TableCell></TableRow>
                     )}
                     {(payload?.data || []).map(lead => (
                       <TableRow key={lead.id}>
@@ -340,6 +413,30 @@ export default function AdminProspeccionPage() {
                               <Link2 className="h-4 w-4" />
                             </Button>
                           </div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {(() => {
+                            const o = outreachLabel(lead);
+                            const canApprove = lead.status === 'qualified' && !lead.outreach_approved_at && !!lead.phone_e164 && !lead.opt_out_at;
+                            const inCadence = !!lead.outreach_approved_at && !lead.last_inbound_at && !lead.opt_out_at && lead.outreach_step < 3;
+                            return (
+                              <div className="flex items-center gap-1 whitespace-nowrap">
+                                <button type="button" className={`hover:underline ${o.className}`} onClick={() => openHistory(lead)} title={lead.last_inbound_text || 'Ver mensajes'}>
+                                  {o.text}
+                                </button>
+                                {canApprove && (
+                                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={updatingId === lead.id} onClick={() => outreachAction(lead, 'approve')}>
+                                    <Send className="h-3 w-3 mr-1" />Aprobar
+                                  </Button>
+                                )}
+                                {inCadence && (
+                                  <Button size="icon" variant="ghost" className="h-7 w-7" disabled={updatingId === lead.id} onClick={() => outreachAction(lead, 'stop')} aria-label="Sacar de la secuencia" title="Sacar de la secuencia">
+                                    <PauseCircle className="h-4 w-4" />
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -391,6 +488,29 @@ export default function AdminProspeccionPage() {
           </div>
         </CardContent>
       </Card>
+      <Dialog open={!!historyLead} onOpenChange={open => { if (!open) setHistoryLead(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>WhatsApp · {historyLead?.business_name}</DialogTitle></DialogHeader>
+          {history === null ? (
+            <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>
+          ) : history.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-4">Aun no hay mensajes con este lead.</p>
+          ) : (
+            <div className="max-h-[60vh] space-y-2 overflow-y-auto">
+              {history.map(e => (
+                <div key={e.id} className={`rounded-lg p-2 text-sm ${e.direction === 'inbound' ? 'bg-muted mr-8' : 'bg-emerald-50 ml-8'}`}>
+                  <div className="whitespace-pre-wrap break-words">{e.body || e.template_name}</div>
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    {new Date(e.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}
+                    {e.step ? ` · paso ${e.step}` : ''} · {e.status}
+                    {e.error && <span className="text-red-600"> · {e.error}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

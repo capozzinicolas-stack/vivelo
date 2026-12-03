@@ -5,6 +5,7 @@ import { LEAD_STATUSES } from '@/lib/validations/api-schemas';
 import { SOURCING_TARGETS, SOURCING_AREAS } from '@/lib/prospecting/targets';
 import { getPlacesApiKey } from '@/lib/prospecting/places';
 import { dailyRequestCap, scoreThreshold } from '@/lib/prospecting/sourcing';
+import { outreachSendEnabled, outreachTemplateSet, outreachDailyCap } from '@/lib/prospecting/outreach';
 
 const PAGE_SIZE = 50;
 
@@ -86,6 +87,13 @@ export async function GET(request: Request) {
       scoreThreshold: scoreThreshold(),
       targets: SOURCING_TARGETS,
       areas: SOURCING_AREAS.map(a => ({ municipality: a.municipality, zone: a.zone })),
+      outreach: {
+        sendEnabled: outreachSendEnabled(),
+        templateSet: outreachTemplateSet(),
+        dailyCap: outreachDailyCap(),
+        kapsoConfigured: !!process.env.KAPSO_API_KEY && !!process.env.KAPSO_PHONE_NUMBER_ID,
+        webhookConfigured: !!process.env.KAPSO_WEBHOOK_SECRET,
+      },
     },
   });
 }
