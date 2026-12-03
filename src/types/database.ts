@@ -665,6 +665,64 @@ export interface WhatsAppEvent {
   profile?: { full_name: string; email: string; phone: string | null } | undefined;
 }
 
+// ─── Prospeccion de proveedores (migracion 00129) ──────────────────────────
+export type LeadStatus =
+  | 'new' | 'qualified' | 'contacted' | 'replied' | 'meeting' | 'registered'
+  | 'service_published' | 'first_sale' | 'lost' | 'opted_out' | 'discarded';
+
+export interface ProviderLead {
+  id: string;
+  business_name: string;
+  category: string | null;
+  subcategory: string | null;
+  zone: string | null;
+  municipality: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  phone_e164: string | null;
+  email: string | null;
+  website: string | null;
+  instagram: string | null;
+  google_place_id: string | null;
+  google_maps_url: string | null;
+  google_types: string[];
+  rating: number | null;
+  reviews_count: number | null;
+  followers: number | null;
+  business_status: string | null;
+  score: number;
+  score_reasons: string[];
+  source: string;
+  source_query: string | null;
+  status: LeadStatus;
+  next_action_at: string | null;
+  touch_count: number;
+  last_channel: string | null;
+  last_contacted_at: string | null;
+  opt_out_at: string | null;
+  notes: string | null;
+  profile_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeadSourcingRun {
+  id: string;
+  query: string;
+  category: string | null;
+  subcategory: string | null;
+  municipality: string | null;
+  results_count: number;
+  new_leads: number;
+  duplicates: number;
+  api_requests: number;
+  error: string | null;
+  triggered_by: 'cron' | 'admin';
+  created_by: string | null;
+  created_at: string;
+}
+
 export interface Database {
   public: {
     Tables: {

@@ -29,8 +29,7 @@ import {
   Receipt,
   Image as ImageIcon,
   Gift,
-  MessagesSquare,
-} from 'lucide-react';
+  MessagesSquare, Radar } from 'lucide-react';
 
 const adminNavItems = [
   { label: 'Resumen', href: '/dashboard', icon: LayoutDashboard },
@@ -43,6 +42,7 @@ const adminNavItems = [
   { label: 'Finanzas', href: '/dashboard/finanzas', icon: DollarSign },
   { label: 'Marketing', href: '/dashboard/marketing', icon: Megaphone },
   { label: 'Referidos', href: '/dashboard/referidos', icon: Gift },
+  { label: 'Prospeccion', href: '/dashboard/prospeccion', icon: Radar },
   { label: 'Banners', href: '/dashboard/banners', icon: ImageIcon },
   { label: 'Contenido', href: '/dashboard/contenido', icon: FileText },
   { label: 'Notificaciones', href: '/dashboard/notificaciones', icon: Bell },
