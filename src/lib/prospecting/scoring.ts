@@ -8,7 +8,17 @@
  *  - zona objetivo (CDMX / EdoMex)
  */
 
-export const DEFAULT_SCORE_THRESHOLD = 50;
+export const DEFAULT_SCORE_THRESHOLD = 60;
+
+/**
+ * Nombres que suenan a venue (salon/jardin/quinta). No se descartan (venues
+ * son una categoria futura) pero no pasan a outreach automatico.
+ */
+const VENUE_WORDS = /\b(jardin|jardines|salon|quinta|hacienda|terraza|finca|rancho)\b|casa de eventos/;
+
+export function looksLikeVenue(businessName: string): boolean {
+  return VENUE_WORDS.test(normalize(businessName || ''));
+}
 
 /** Nombres de cadenas / tiendas que no son proveedor de eventos independiente */
 const CHAIN_PATTERNS = [
@@ -73,7 +83,7 @@ export function scoreLead(s: LeadSignals): ScoreResult {
   const rating = s.rating ?? 0;
   if (rating >= 4.3) { score += 20; reasons.push(`rating ${rating}`); }
   else if (rating >= 4.0) { score += 10; reasons.push(`rating ${rating}`); }
-  else if (rating > 0) reasons.push(`rating bajo ${rating}`);
+  else if (rating > 0) { score -= 15; reasons.push(`rating bajo ${rating}`); }
 
   const reviews = s.reviewsCount ?? 0;
   if (reviews >= 50) { score += 20; reasons.push(`${reviews} resenas`); }
@@ -91,6 +101,8 @@ export function scoreLead(s: LeadSignals): ScoreResult {
   if (s.zone && TARGET_ZONES.has(s.zone)) { score += 10; reasons.push('zona objetivo'); }
   else reasons.push('fuera de zona');
 
+  if (looksLikeVenue(s.businessName)) reasons.push('parece venue: revisar a mano');
+
   score = Math.max(0, Math.min(100, score));
   return { score, reasons, discard: false };
 }
@@ -100,5 +112,6 @@ export function isQualified(s: LeadSignals, result: ScoreResult, threshold = DEF
   return !result.discard
     && !!s.phoneE164
     && !!s.zone && TARGET_ZONES.has(s.zone)
+    && !looksLikeVenue(s.businessName)
     && result.score >= threshold;
 }
