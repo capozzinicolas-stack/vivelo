@@ -122,6 +122,6 @@ describe('buildRecoveryContext', () => {
     expect(c.touches).toEqual([{ family: 'claim', at: hoursAgo(20) }]);
     expect(c.linkSentAt).toBe(hoursAgo(50));
     expect(c.lastOutboundAt).toBe(hoursAgo(20));
-    expect(recoveryFamilyOf('vivelo_completa_perfil')).toBe('publish');
+    expect(recoveryFamilyOf('vivelo_servicio_incompleto')).toBe('publish');
   });
 });

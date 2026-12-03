@@ -27,10 +27,15 @@ export const PUBLISH_FIRST_DELAY_HOURS = 20;
 /** Texto libre solo si el lead escribio hace menos de esto (la ventana de Meta es 24 h) */
 export const TEXT_WINDOW_HOURS = 22;
 
-/** Plantillas de Meta para recordatorios fuera de la ventana de 24 h */
+/**
+ * Plantillas de Meta para recordatorios fuera de la ventana de 24 h.
+ * publish es UTILITY (estado de la cuenta, sin tono promocional) para no caer
+ * en el limite de mensajes de marketing por usuario; Meta recategorizo la
+ * version anterior (vivelo_completa_perfil) a MARKETING.
+ */
 export const RECOVERY_TEMPLATES: Record<RecoveryFamily, string> = {
   claim: 'vivelo_perfil_pendiente',
-  publish: 'vivelo_completa_perfil',
+  publish: 'vivelo_servicio_incompleto',
 };
 
 /** template_name con el que se guardan los recordatorios de texto libre */
