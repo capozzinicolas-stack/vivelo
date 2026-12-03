@@ -53,3 +53,22 @@ describe('leadContext', () => {
     expect(c).toContain('Ya reclamo su perfil en Vivelo: no');
   });
 });
+
+import { revertFailedStep, FAILED_STEP_MAX_ATTEMPTS } from '@/lib/prospecting/outreach-runner';
+
+describe('revertFailedStep', () => {
+  const now = new Date('2026-12-03T21:00:00Z');
+  it('regresa el primer paso fallido a calificado y reintenta en 48 h', () => {
+    const r = revertFailedStep({ status: 'contacted', touch_count: 1 }, 1, now);
+    expect(r).toMatchObject({ outreach_step: 0, touch_count: 0, status: 'qualified', last_contacted_at: null });
+    expect(r.next_action_at).toBe('2026-12-05T21:00:00.000Z');
+  });
+  it('en pasos posteriores conserva el status', () => {
+    expect(revertFailedStep({ status: 'contacted', touch_count: 2 }, 2, now)).toMatchObject({ outreach_step: 1, touch_count: 1, status: 'contacted' });
+  });
+  it('tras varios fallos saca al lead de la cola', () => {
+    const r = revertFailedStep({ status: 'contacted', touch_count: 1 }, 1, now, FAILED_STEP_MAX_ATTEMPTS);
+    expect(r.next_action_at).toBeNull();
+    expect(r).toMatchObject({ outreach_approved_at: null });
+  });
+});
