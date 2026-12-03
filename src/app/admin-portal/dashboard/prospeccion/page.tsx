@@ -12,6 +12,7 @@ import { ExportButton } from '@/components/ui/export-button';
 import type { ExportColumn } from '@/lib/export';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Loader2, Search, MapPin, ExternalLink, Instagram, AlertTriangle, Radar, Link2, Send, MessageCircle, PauseCircle } from 'lucide-react';
+import { ProspectingFunnel } from '@/components/admin/prospecting-funnel';
 import type { ProviderLead, LeadSourcingRun, LeadStatus, LeadOutreachEvent } from '@/types/database';
 
 const STATUS_CONFIG: Record<LeadStatus, { label: string; className: string }> = {
@@ -257,12 +258,6 @@ export default function AdminProspeccionPage() {
 
   const counts = payload?.statusCounts || {};
   const totalLeads = Object.values(counts).reduce((s, n) => s + n, 0);
-  const funnel: { label: string; value: number }[] = [
-    { label: 'Leads totales', value: totalLeads },
-    { label: 'Calificados', value: counts.qualified || 0 },
-    { label: 'Contactados', value: (counts.contacted || 0) + (counts.replied || 0) + (counts.meeting || 0) },
-    { label: 'Registrados', value: (counts.registered || 0) + (counts.service_published || 0) + (counts.first_sale || 0) },
-  ];
 
   return (
     <div className="space-y-6">
@@ -297,23 +292,26 @@ export default function AdminProspeccionPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        {funnel.map(f => (
-          <Card key={f.label}>
+      <ProspectingFunnel
+        reloadToken={reloadToken}
+        categoryLabels={CATEGORY_LABELS}
+        onFindLead={name => {
+          setStatusFilter('');
+          setSearchInput(name);
+          setSearch(name);
+          setPage(1);
+          document.getElementById('leads-table')?.scrollIntoView({ behavior: 'smooth' });
+        }}
+        extraKpi={
+          <Card>
             <CardContent className="pt-6">
-              <p className="text-xs text-muted-foreground">{f.label}</p>
-              <p className="text-2xl font-bold">{f.value}</p>
+              <p className="text-xs text-muted-foreground">Llamadas a Google</p>
+              <p className="text-2xl font-bold">{payload?.usage.requestsToday ?? 0}<span className="text-sm font-normal text-muted-foreground">/{payload?.usage.dailyCap ?? 0} hoy</span></p>
+              <p className="text-xs text-muted-foreground">{payload?.usage.requestsMonth ?? 0} este mes · {totalLeads} leads</p>
             </CardContent>
           </Card>
-        ))}
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-xs text-muted-foreground">Llamadas a Google</p>
-            <p className="text-2xl font-bold">{payload?.usage.requestsToday ?? 0}<span className="text-sm font-normal text-muted-foreground">/{payload?.usage.dailyCap ?? 0} hoy</span></p>
-            <p className="text-xs text-muted-foreground">{payload?.usage.requestsMonth ?? 0} este mes</p>
-          </CardContent>
-        </Card>
-      </div>
+        }
+      />
 
       <Card>
         <CardHeader><CardTitle className="text-base">Buscar ahora</CardTitle></CardHeader>
@@ -337,7 +335,7 @@ export default function AdminProspeccionPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="leads-table">
         <CardHeader><CardTitle className="text-base">Leads</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-3">
