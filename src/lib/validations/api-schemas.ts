@@ -397,6 +397,12 @@ export const LeadOutreachActionSchema = z.object({
   action: z.enum(['approve', 'stop']),
 });
 
+export const CreateContentPostSchema = z.object({
+  audience: z.enum(['clientes', 'proveedores']),
+  format: z.enum(['feed', 'reel']),
+  brief: z.string().trim().min(10, 'Describe el tema en al menos 10 caracteres').max(1000),
+});
+
 export const RunLeadSearchSchema = z.object({
   targetKey: z.string().min(1),
   municipality: z.string().min(1),
