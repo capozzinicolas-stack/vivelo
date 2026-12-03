@@ -70,7 +70,8 @@ export async function getLeadByClaimToken(
     phone_e164: data.phone_e164,
     claimed_at: data.claimed_at,
     status: data.status,
-    draft: data.claim_draft || buildClaimDraft(data),
+    // El titulo se recalcula: los borradores guardados antes podian repetir el giro
+    draft: { ...(data.claim_draft || buildClaimDraft(data)), title: buildClaimDraft(data).title },
   };
 }
 

@@ -11,7 +11,7 @@ const lead = {
 describe('buildClaimDraft', () => {
   it('arma titulo, descripcion y precio por persona para taquiza', () => {
     const d = buildClaimDraft(lead);
-    expect(d.title).toBe('Taquiza para tu evento · Taquizas Don Chema');
+    expect(d.title).toBe('Taquizas Don Chema');
     expect(d.price_unit).toBe('por persona');
     expect(d.description).toContain('Iztapalapa');
     expect(d.description).toContain('4.7★ con 120 reseñas');
@@ -55,5 +55,11 @@ describe('claim token', () => {
     expect(isValidClaimToken('')).toBe(false);
     expect(isValidClaimToken('abc')).toBe(false);
     expect(isValidClaimToken("x' OR 1=1 --------------------------")).toBe(false);
+  });
+  it('no repite el giro si el nombre del negocio ya lo dice', () => {
+    expect(buildClaimDraft({ ...lead, subcategory: 'DJ', business_name: 'DJ para fiestas - EVO DJ' }).title).toBe('DJ para fiestas - EVO DJ');
+    expect(buildClaimDraft({ ...lead, subcategory: 'TAQUIZA', business_name: 'Taquizas Doña Mary' }).title).toBe('Taquizas Doña Mary');
+    expect(buildClaimDraft({ ...lead, subcategory: 'FOTOGRAFIA', business_name: 'Estudio Luz' }).title).toBe('Fotografía para tu evento · Estudio Luz');
+    expect(buildClaimDraft({ ...lead, subcategory: 'DJ', business_name: 'Djembe Producciones' }).title).toBe('DJ para tu fiesta · Djembe Producciones');
   });
 });

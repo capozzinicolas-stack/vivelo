@@ -5,6 +5,7 @@ import { ClaimProfileSchema, validateBody } from '@/lib/validations/api-schemas'
 import { getLeadByClaimToken } from '@/lib/prospecting/claims';
 import { VIVELO_ZONES } from '@/lib/constants';
 import { generateSlug } from '@/lib/slug';
+import { alertAdmins } from '@/lib/alerts';
 
 interface RouteContext {
   params: Promise<{ token: string }>;
@@ -93,6 +94,14 @@ export async function POST(request: Request, { params }: RouteContext) {
       .from('provider_leads')
       .update({ status: 'registered', profile_id: user.id, claimed_service_id: service.id })
       .eq('id', lead.id);
+
+    // Aviso al equipo: hay que revisar el servicio y dar seguimiento (no bloquea)
+    await alertAdmins(`Reclamo su perfil: ${lead.business_name}`, [
+      `Servicio: "${draft.title}" a $${body.price} ${draft.price_unit}, en revision (sin fotos).`,
+      `Telefono: ${lead.phone_e164 || 'sin dato'}`,
+      'Revisalo en Admin → Servicios y, si le falta algo (fotos, descripcion), escribele.',
+      'Si se le ofrecio Early Adopter, registralo para respetar el 0% de comision.',
+    ]).catch(err => console.error('[Claim] No se pudo enviar la alerta:', err));
 
     return NextResponse.json({ serviceId: service.id });
   } catch (err) {
