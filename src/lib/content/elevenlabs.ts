@@ -23,6 +23,9 @@ export async function textToSpeech(text: string): Promise<Buffer> {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
+    if (res.status === 402) {
+      throw new Error('ElevenLabs: el plan Free no permite usar esta voz por API. Sube a Starter (5 USD) o cambia ELEVENLABS_VOICE_ID a una voz predeterminada, y dale Reintentar.');
+    }
     throw new Error(`ElevenLabs HTTP ${res.status}: ${detail.slice(0, 300)}`);
   }
   return Buffer.from(await res.arrayBuffer());

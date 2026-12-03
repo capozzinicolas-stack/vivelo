@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Loader2, Clapperboard, Copy, Download, AlertTriangle, Image as ImageIcon, Film } from 'lucide-react';
+import { Loader2, Clapperboard, Copy, Download, AlertTriangle, Image as ImageIcon, Film, RotateCcw } from 'lucide-react';
 
 type Status = 'image_pending' | 'video_pending' | 'merging' | 'ready' | 'failed';
 
@@ -108,6 +108,21 @@ export default function GeneradorPostsPage() {
       toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
     } finally {
       setCreating(false);
+    }
+  };
+
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const retry = async (p: ContentPost) => {
+    setRetrying(p.id);
+    try {
+      const res = await fetch(`/api/admin/content/${p.id}`, { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'No se pudo reintentar');
+      setPosts(prev => prev.map(x => (x.id === p.id ? json.data : x)));
+    } catch (err) {
+      toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
+    } finally {
+      setRetrying(null);
     }
   };
 
@@ -212,6 +227,11 @@ export default function GeneradorPostsPage() {
                 {p.voice_script && <p className="text-xs"><span className="font-medium">Voz:</span> “{p.voice_script}”</p>}
                 {p.error && <p className="text-xs text-red-600">{p.error}</p>}
                 <div className="flex flex-wrap gap-2 pt-1">
+                  {p.status === 'failed' && (
+                    <Button size="sm" onClick={() => retry(p)} disabled={retrying === p.id}>
+                      {retrying === p.id ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <RotateCcw className="h-3 w-3 mr-1" />}Reintentar
+                    </Button>
+                  )}
                   {p.caption && <Button size="sm" variant="outline" onClick={() => copyText(p)}><Copy className="h-3 w-3 mr-1" />Copiar copy</Button>}
                   {p.image_url && <Button size="sm" variant="outline" asChild><a href={p.image_url} download target="_blank" rel="noopener noreferrer"><Download className="h-3 w-3 mr-1" />Imagen</a></Button>}
                   {p.final_video_url && <Button size="sm" variant="outline" asChild><a href={p.final_video_url} download target="_blank" rel="noopener noreferrer"><Download className="h-3 w-3 mr-1" />Video</a></Button>}
