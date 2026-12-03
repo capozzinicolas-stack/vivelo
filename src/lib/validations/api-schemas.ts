@@ -394,7 +394,7 @@ export const UpdateLeadSchema = z.object({
 }).refine(d => d.status !== undefined || d.notes !== undefined, { message: 'Nada que actualizar' });
 
 export const LeadOutreachActionSchema = z.object({
-  action: z.enum(['approve', 'stop']),
+  action: z.enum(['approve', 'stop', 'vivi_pause', 'vivi_resume']),
 });
 
 export const CreateContentPostSchema = z.object({

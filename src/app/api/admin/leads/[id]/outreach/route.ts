@@ -3,7 +3,7 @@ import { requireRole, isAuthError } from '@/lib/auth/api-auth';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { LeadOutreachActionSchema, validateBody } from '@/lib/validations/api-schemas';
 import { ensureClaimToken } from '@/lib/prospecting/claims';
-import { getOutreachLead, sendOutreachStep } from '@/lib/prospecting/outreach-runner';
+import { getOutreachLead, sendOutreachStep, pauseVivi } from '@/lib/prospecting/outreach-runner';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -15,6 +15,7 @@ interface RouteContext {
  *   approve: lo mete a la cadencia. Si el envio esta prendido, el primer
  *            mensaje sale de inmediato; si no, queda en cola.
  *   stop:    saca al lead de la cadencia (no borra lo enviado).
+ *   vivi_pause / vivi_resume: Vivi deja de / vuelve a contestarle.
  */
 export async function GET(_request: Request, { params }: RouteContext) {
   const auth = await requireRole(['admin']);
@@ -41,6 +42,15 @@ export async function POST(request: Request, { params }: RouteContext) {
   const supabase = createAdminSupabaseClient();
   const lead = await getOutreachLead(supabase, id);
   if (!lead) return NextResponse.json({ error: 'Lead no encontrado' }, { status: 404 });
+
+  if (body.action === 'vivi_pause') {
+    await pauseVivi(supabase, id, 'Pausada manualmente por un admin');
+    return NextResponse.json({ ok: true, viviPaused: true });
+  }
+  if (body.action === 'vivi_resume') {
+    await supabase.from('provider_leads').update({ vivi_paused_at: null, vivi_pause_reason: null }).eq('id', id);
+    return NextResponse.json({ ok: true, viviPaused: false });
+  }
 
   if (body.action === 'stop') {
     await supabase.from('provider_leads').update({ outreach_approved_at: null, next_action_at: null }).eq('id', id);

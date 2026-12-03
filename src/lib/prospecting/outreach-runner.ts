@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { alertAdmins } from '@/lib/alerts';
 import { toMexicoE164 } from './normalize';
+import { viviGate, composeReply, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent } from './vivi';
 import { ensureClaimToken, claimUrl } from './claims';
 import {
   OUTREACH_STEPS, buildTemplateMessage, dueStep, shouldMarkLost, afterSendUpdate, classifyReply,
@@ -181,27 +182,11 @@ export async function handleInboundMessage(supabase: SupabaseClient, msg: Inboun
   await supabase.from('provider_leads').update(update).eq('id', lead.id);
 
   const enabled = outreachSendEnabled();
-  let autoReply: string | null = null;
-  if (intent === 'opt_out') {
-    autoReply = OPT_OUT_REPLY;
-  } else if (intent === 'interested' && !lead.claimed_at) {
-    const { count } = await supabase
-      .from('lead_outreach_events')
-      .select('id', { count: 'exact', head: true })
-      .eq('lead_id', lead.id)
-      .eq('template_name', 'claim_link')
-      .eq('status', 'sent');
-    if (!count) {
-      const token = await ensureClaimToken(supabase, lead.id);
-      if (token) autoReply = claimLinkReply(lead.business_name, claimUrl(token));
-    }
-  }
-
-  if (autoReply && enabled) {
-    const res = await sendKapsoText(phone, autoReply);
+  if (intent === 'opt_out' && enabled) {
+    const res = await sendKapsoText(phone, OPT_OUT_REPLY);
     await logEvent(supabase, {
-      lead_id: lead.id, direction: 'outbound', template_name: intent === 'opt_out' ? 'opt_out_ack' : 'claim_link',
-      body: autoReply, wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
+      lead_id: lead.id, direction: 'outbound', template_name: 'opt_out_ack',
+      body: OPT_OUT_REPLY, wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
     });
   }
 
@@ -209,12 +194,104 @@ export async function handleInboundMessage(supabase: SupabaseClient, msg: Inboun
     await alertAdmins(`Respondio un lead: ${lead.business_name}`, [
       `Mensaje: "${msg.text.slice(0, 300)}"`,
       `Telefono: ${phone}`,
-      autoReply && enabled ? 'Se le envio automaticamente su link de "Reclama tu perfil".' : 'No se envio respuesta automatica (envio apagado o ya tenia el link).',
-      'Contestale desde WhatsApp si tiene dudas.',
+      enabled ? 'Vivi le esta contestando; si necesita a una persona te llega otra alerta.' : 'El envio esta apagado: nadie le contesto automaticamente.',
+      'Ve la conversacion en Prospeccion → historial del lead.',
     ]);
   }
 
-  return { matched: true as const, leadId: lead.id, intent, autoReplied: !!(autoReply && enabled) };
+  return { matched: true as const, leadId: lead.id, intent, viviShouldReply: intent !== 'opt_out' && enabled };
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/**
+ * Vivi contesta al lead (correr fuera del request del webhook, con after()).
+ * Espera unos segundos y solo contesta si este sigue siendo el ultimo mensaje
+ * del lead, para responder una sola vez a varios mensajes seguidos.
+ */
+export async function respondWithVivi(supabase: SupabaseClient, leadId: string, waMessageId: string | null) {
+  if (!outreachSendEnabled()) return { replied: false, reason: 'send_disabled' };
+  await sleep(VIVI_DEBOUNCE_MS);
+
+  const { data: last } = await supabase
+    .from('lead_outreach_events')
+    .select('wa_message_id')
+    .eq('lead_id', leadId)
+    .eq('direction', 'inbound')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (waMessageId && last?.wa_message_id && last.wa_message_id !== waMessageId) return { replied: false, reason: 'newer_message' };
+
+  const { data: lead } = await supabase
+    .from('provider_leads')
+    .select('id, business_name, subcategory, municipality, rating, status, claimed_at, phone_e164, opt_out_at, vivi_paused_at')
+    .eq('id', leadId)
+    .maybeSingle<ViviLead & { id: string; phone_e164: string | null; opt_out_at: string | null }>();
+  if (!lead?.phone_e164 || lead.opt_out_at) return { replied: false, reason: 'no_phone_or_opt_out' };
+
+  const { count } = await supabase
+    .from('lead_outreach_events')
+    .select('id', { count: 'exact', head: true })
+    .eq('lead_id', leadId)
+    .eq('template_name', 'vivi')
+    .eq('status', 'sent');
+  const gate = viviGate(lead, count ?? 0);
+  if (gate === 'paused') return { replied: false, reason: 'paused' };
+  if (gate === 'limit') {
+    await pauseVivi(supabase, lead.id, `Llego al tope de ${VIVI_MAX_REPLIES} respuestas de Vivi`);
+    await alertAdmins(`Vivi le paso la conversacion: ${lead.business_name}`, [
+      `Llego al tope de ${VIVI_MAX_REPLIES} respuestas automaticas.`,
+      `Telefono: ${lead.phone_e164}`,
+      'Contestale tu desde WhatsApp.',
+    ]);
+    return { replied: false, reason: 'limit' };
+  }
+
+  const { data: events } = await supabase
+    .from('lead_outreach_events')
+    .select('direction, template_name, body, created_at')
+    .eq('lead_id', leadId)
+    .order('created_at', { ascending: true })
+    .limit(60);
+
+  let out;
+  if (process.env.ANTHROPIC_API_KEY?.trim()) {
+    out = await draftViviReply(lead, (events || []) as ViviEvent[]);
+  } else {
+    // Sin IA: solo el link de reclamo, una vez
+    const alreadySent = (events || []).some(e => e.template_name === 'claim_link' || e.template_name === 'vivi');
+    if (alreadySent || lead.claimed_at) return { replied: false, reason: 'no_ai' };
+    out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '' };
+  }
+
+  let link: string | null = null;
+  if (out.action === 'send_claim_link' && !lead.claimed_at) {
+    const token = await ensureClaimToken(supabase, lead.id);
+    link = token ? claimUrl(token) : null;
+  }
+  const text = out.reply ? composeReply(out.reply, out.action, link) : link ? claimLinkReply(lead.business_name, link) : '';
+  if (!text) return { replied: false, reason: 'empty' };
+
+  const res = await sendKapsoText(lead.phone_e164, text);
+  await logEvent(supabase, {
+    lead_id: lead.id, direction: 'outbound', template_name: out.reply ? 'vivi' : 'claim_link',
+    body: text, wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
+  });
+
+  if (out.action === 'handoff') {
+    await pauseVivi(supabase, lead.id, out.handoff_reason || 'Vivi pidio ayuda humana');
+    await alertAdmins(`Vivi necesita que contestes: ${lead.business_name}`, [
+      `Motivo: ${out.handoff_reason || 'sin detalle'}`,
+      `Telefono: ${lead.phone_e164}`,
+      'Vivi ya no le contesta a este lead. Respondele desde WhatsApp y, si quieres, reactiva a Vivi en Prospeccion.',
+    ]);
+  }
+  return { replied: res.ok, action: out.action };
+}
+
+export async function pauseVivi(supabase: SupabaseClient, leadId: string, reason: string) {
+  await supabase.from('provider_leads').update({ vivi_paused_at: new Date().toISOString(), vivi_pause_reason: reason.slice(0, 300) }).eq('id', leadId);
 }
 
 /** Actualiza el estado de un mensaje saliente (delivered / read / failed) */
