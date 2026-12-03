@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { PaginationControls } from '@/components/ui/pagination-controls';
 import { ExportButton } from '@/components/ui/export-button';
 import type { ExportColumn } from '@/lib/export';
-import { Loader2, Search, MapPin, ExternalLink, Instagram, AlertTriangle, Radar } from 'lucide-react';
+import { Loader2, Search, MapPin, ExternalLink, Instagram, AlertTriangle, Radar, Link2 } from 'lucide-react';
 import type { ProviderLead, LeadSourcingRun, LeadStatus } from '@/types/database';
 
 const STATUS_CONFIG: Record<LeadStatus, { label: string; className: string }> = {
@@ -142,6 +142,21 @@ export default function AdminProspeccionPage() {
       toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
     } finally {
       setRunning(false);
+    }
+  };
+
+  const copyClaimLink = async (lead: ProviderLead) => {
+    setUpdatingId(lead.id);
+    try {
+      const res = await fetch(`/api/admin/leads/${lead.id}/claim-link`, { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error al generar el link');
+      await navigator.clipboard.writeText(json.url).catch(() => {});
+      toast({ title: 'Link copiado', description: json.url });
+    } catch (err) {
+      toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -313,6 +328,17 @@ export default function AdminProspeccionPage() {
                             >
                               {STATUS_ORDER.map(s => <option key={s} value={s}>{STATUS_CONFIG[s].label}</option>)}
                             </select>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              disabled={updatingId === lead.id}
+                              onClick={() => copyClaimLink(lead)}
+                              aria-label="Copiar link de reclamo"
+                              title="Copiar link de reclamo"
+                            >
+                              <Link2 className="h-4 w-4" />
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>

@@ -398,6 +398,20 @@ export const RunLeadSearchSchema = z.object({
   municipality: z.string().min(1),
 });
 
+// "Reclama tu perfil": el proveedor confirma precio y extras del borrador
+export const ClaimProfileSchema = z.object({
+  price: z.number().positive().max(1_000_000),
+  description: z.string().trim().min(20).max(2000).optional(),
+  extras: z.array(z.object({
+    key: z.string().min(1).max(40),
+    price: z.number().min(0).max(1_000_000),
+  })).max(10).default([]),
+});
+
+export const ClaimOptOutSchema = z.object({
+  reason: z.enum(['not_my_business', 'not_interested']),
+});
+
 export async function validateBody<T>(
   request: Request,
   schema: z.ZodSchema<T>
