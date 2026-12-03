@@ -127,16 +127,20 @@ export async function advancePost(supabase: SupabaseClient, id: string): Promise
     if (st.error) throw new Error(st.error);
 
     if (post.status === 'image_pending') {
-      const result = await falResult<{ images?: { url: string }[] }>(post.fal_response_url);
-      const url = result.images?.[0]?.url;
-      if (!url) throw new Error('fal no regreso imagen');
-      update.image_url = await store(supabase, `${id}/imagen.jpg`, await download(url), 'image/jpeg');
+      if (post.image_url) {
+        update.image_url = post.image_url; // reintento: la imagen ya estaba guardada
+      } else {
+        const result = await falResult<{ images?: { url: string }[] }>(post.fal_response_url);
+        const url = result.images?.[0]?.url;
+        if (!url) throw new Error('fal no regreso imagen');
+        update.image_url = await store(supabase, `${id}/imagen.jpg`, await download(url), 'image/jpeg');
+      }
 
       if (post.format === 'feed') {
         update.status = 'ready';
       } else {
-        const audio = await textToSpeech(post.voice_script || post.headline || 'Vivelo');
-        update.audio_url = await store(supabase, `${id}/voz.mp3`, audio, 'audio/mpeg');
+        update.audio_url = post.audio_url
+          ?? await store(supabase, `${id}/voz.mp3`, await textToSpeech(post.voice_script || post.headline || 'Vivelo'), 'audio/mpeg');
         const job = await falSubmit(FAL_MODELS.imageToVideo, {
           prompt: post.video_prompt || 'Subtle slow camera push-in, natural movement',
           image_url: update.image_url,
@@ -150,10 +154,14 @@ export async function advancePost(supabase: SupabaseClient, id: string): Promise
         });
       }
     } else if (post.status === 'video_pending') {
-      const result = await falResult<{ video?: { url: string } }>(post.fal_response_url);
-      const url = result.video?.url;
-      if (!url) throw new Error('fal no regreso video');
-      update.video_url = await store(supabase, `${id}/video-sin-voz.mp4`, await download(url), 'video/mp4');
+      if (post.video_url) {
+        update.video_url = post.video_url; // reintento: el video ya estaba guardado
+      } else {
+        const result = await falResult<{ video?: { url: string } }>(post.fal_response_url);
+        const url = result.video?.url;
+        if (!url) throw new Error('fal no regreso video');
+        update.video_url = await store(supabase, `${id}/video-sin-voz.mp4`, await download(url), 'video/mp4');
+      }
       const job = await falSubmit(FAL_MODELS.mergeAudioVideo, { video_url: update.video_url, audio_url: post.audio_url });
       Object.assign(update, {
         status: 'merging',
@@ -176,4 +184,23 @@ export async function advancePost(supabase: SupabaseClient, id: string): Promise
 
   const { data } = await supabase.from('content_posts').update(update).eq('id', id).select('*').single<ContentPost>();
   return data ?? post;
+}
+
+/**
+ * Reintenta un post fallido desde el paso donde se quedo. Lo que ya se guardo
+ * en el bucket (imagen, voz, video) se reutiliza, asi que no se vuelve a pagar.
+ */
+export async function retryPost(supabase: SupabaseClient, id: string): Promise<ContentPost | null> {
+  const { data: post } = await supabase.from('content_posts').select('*').eq('id', id).maybeSingle<ContentPost>();
+  if (!post || post.status !== 'failed') return post;
+  if (!post.fal_status_url || !post.fal_response_url) throw new Error('Este post no se puede reintentar; genera uno nuevo.');
+
+  const step: ContentPost['status'] = post.format === 'reel' && post.video_url ? 'video_pending' : 'image_pending';
+  const { data } = await supabase
+    .from('content_posts')
+    .update({ status: step, error: null, advancing_at: null })
+    .eq('id', id)
+    .eq('status', 'failed')
+    .select('id');
+  return data?.length ? advancePost(supabase, id) : post;
 }
