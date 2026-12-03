@@ -1,0 +1,209 @@
+/**
+ * Recordatorios para leads que se quedaron a medias. Funciones puras.
+ *
+ *   claim    abrio su link (o se lo mandamos) y no reclamo su perfil
+ *   publish  reclamo su perfil pero su servicio no esta listo para aprobarse
+ *            (sin fotos o con ajustes pedidos por el equipo)
+ *
+ * Maximo 2 recordatorios por etapa. Con la ventana de 24 h abierta (el lead
+ * escribio hace poco) va texto libre, cercano y personal; fuera de ella solo
+ * se puede usar una plantilla aprobada por Meta, y esas cuentan contra el
+ * tope diario.
+ */
+
+import { servicePhrase } from './outreach';
+import type { TemplateMessage } from './outreach';
+
+export type RecoveryFamily = 'claim' | 'publish';
+export type RecoveryMode = 'text' | 'template';
+
+export const RECOVERY_MAX_TOUCHES = 2;
+/** Espera minima despues de la ultima actividad antes del primer recordatorio */
+export const RECOVERY_FIRST_DELAY_HOURS = 3;
+/** Espera entre el primer y el segundo recordatorio */
+export const RECOVERY_SECOND_DELAY_DAYS = 3;
+/** Primer recordatorio de "publish": un dia despues de reclamar (con margen para el cron diario) */
+export const PUBLISH_FIRST_DELAY_HOURS = 20;
+/** Texto libre solo si el lead escribio hace menos de esto (la ventana de Meta es 24 h) */
+export const TEXT_WINDOW_HOURS = 22;
+
+/** Plantillas de Meta para recordatorios fuera de la ventana de 24 h */
+export const RECOVERY_TEMPLATES: Record<RecoveryFamily, string> = {
+  claim: 'vivelo_perfil_pendiente',
+  publish: 'vivelo_completa_perfil',
+};
+
+/** template_name con el que se guardan los recordatorios de texto libre */
+export const RECOVERY_TEXT_EVENT: Record<RecoveryFamily, string> = {
+  claim: 'recovery_claim',
+  publish: 'recovery_publish',
+};
+
+/** Familia de un evento saliente, si es un recordatorio */
+export function recoveryFamilyOf(templateName: string | null): RecoveryFamily | null {
+  if (!templateName) return null;
+  for (const f of ['claim', 'publish'] as RecoveryFamily[]) {
+    if (templateName === RECOVERY_TEMPLATES[f] || templateName === RECOVERY_TEXT_EVENT[f]) return f;
+  }
+  return null;
+}
+
+export function isRecoveryEvent(templateName: string | null): boolean {
+  return recoveryFamilyOf(templateName) !== null;
+}
+
+export interface RecoveryLead {
+  status: string;
+  business_name: string;
+  subcategory: string | null;
+  outreach_step: number;
+  opt_out_at: string | null;
+  vivi_paused_at: string | null;
+  last_inbound_at: string | null;
+  last_contacted_at: string | null;
+  claim_token: string | null;
+  claim_opened_at: string | null;
+  claimed_at: string | null;
+  profile_id: string | null;
+}
+
+export interface RecoveryContext {
+  /** Recordatorios ya entregados (no fallidos), mas viejo primero */
+  touches: { family: RecoveryFamily; at: string }[];
+  /** Ultimo mensaje saliente de cualquier tipo */
+  lastOutboundAt: string | null;
+  /** Ultima vez que le mandamos el link de reclamo */
+  linkSentAt: string | null;
+  /** Servicio del proveedor despues de reclamar; null si no aplica */
+  service: { status: string; hasImages: boolean } | null;
+  /** El proveedor ya tiene algun servicio activo */
+  hasActiveService: boolean;
+}
+
+export type PublishReason = 'photos' | 'revision';
+
+export interface RecoveryDecision {
+  family: RecoveryFamily;
+  /** 1 = primer recordatorio, 2 = segundo */
+  touch: number;
+  mode: RecoveryMode;
+  /** Solo en "claim": abrio el link o solo se lo mandamos */
+  opened?: boolean;
+  /** Solo en "publish": que le falta */
+  reason?: PublishReason;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : 0);
+
+function inTextWindow(lead: Pick<RecoveryLead, 'last_inbound_at'>, now: Date): boolean {
+  return !!lead.last_inbound_at && now.getTime() - ms(lead.last_inbound_at) < TEXT_WINDOW_HOURS * HOUR_MS;
+}
+
+/** Que le falta al servicio para aprobarse; null si ya no depende del proveedor */
+export function publishReason(service: RecoveryContext['service']): PublishReason | null {
+  if (!service) return null;
+  if (service.status === 'needs_revision') return 'revision';
+  if (['pending_review', 'draft'].includes(service.status) && !service.hasImages) return 'photos';
+  return null;
+}
+
+/**
+ * Siguiente recordatorio que toca, o null. No decide si hay tope o si el
+ * envio esta prendido: eso lo hace el runner.
+ */
+export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date): RecoveryDecision | null {
+  if (lead.opt_out_at || lead.vivi_paused_at) return null;
+  if (['opted_out', 'discarded', 'lost'].includes(lead.status)) return null;
+
+  const t = now.getTime();
+  // Nunca encimar un recordatorio sobre una conversacion reciente
+  if (t - ms(ctx.lastOutboundAt) < RECOVERY_FIRST_DELAY_HOURS * HOUR_MS) return null;
+  if (lead.last_inbound_at && t - ms(lead.last_inbound_at) < RECOVERY_FIRST_DELAY_HOURS * HOUR_MS) return null;
+
+  const mode: RecoveryMode = inTextWindow(lead, now) ? 'text' : 'template';
+
+  // Etapa "publish": ya reclamo
+  if (lead.claimed_at && lead.profile_id) {
+    if (ctx.hasActiveService) return null;
+    const reason = publishReason(ctx.service);
+    if (!reason) return null;
+    const done = ctx.touches.filter(x => x.family === 'publish');
+    if (done.length >= RECOVERY_MAX_TOUCHES) return null;
+    if (done.length === 0) {
+      if (t - ms(lead.claimed_at) < PUBLISH_FIRST_DELAY_HOURS * HOUR_MS) return null;
+    } else if (t - ms(done[done.length - 1].at) < RECOVERY_SECOND_DELAY_DAYS * 24 * HOUR_MS) {
+      return null;
+    }
+    return { family: 'publish', touch: done.length + 1, mode, reason };
+  }
+  if (lead.claimed_at) return null; // reclamando en este momento
+
+  // Etapa "claim": hubo contacto real y ya tiene link
+  const contacted = !!lead.last_contacted_at || !!lead.last_inbound_at;
+  if (!contacted || !lead.claim_token) return null;
+  const opened = !!lead.claim_opened_at;
+  if (!opened && !ctx.linkSentAt) return null;
+  // Sin respuesta y con la cadencia aun corriendo: la cadencia se encarga
+  if (!lead.last_inbound_at && lead.outreach_step < 3) return null;
+
+  const done = ctx.touches.filter(x => x.family === 'claim');
+  if (done.length >= RECOVERY_MAX_TOUCHES) return null;
+  if (done.length === 0) {
+    const lastActivity = Math.max(ms(lead.claim_opened_at), ms(ctx.linkSentAt), ms(lead.last_inbound_at));
+    if (t - lastActivity < RECOVERY_FIRST_DELAY_HOURS * HOUR_MS) return null;
+  } else if (t - ms(done[done.length - 1].at) < RECOVERY_SECOND_DELAY_DAYS * 24 * HOUR_MS) {
+    return null;
+  }
+  return { family: 'claim', touch: done.length + 1, mode, opened };
+}
+
+/** Nombre corto y natural del negocio para el saludo */
+function negocio(lead: Pick<RecoveryLead, 'business_name'>): string {
+  return lead.business_name.trim();
+}
+
+/**
+ * Texto libre (ventana de 24 h abierta). Tono de Vivi: cercano, sin presion,
+ * siempre con una salida facil ("si prefieres despues, perfecto").
+ */
+export function recoveryText(
+  lead: Pick<RecoveryLead, 'business_name' | 'subcategory'>,
+  d: RecoveryDecision,
+  links: { claimUrl: string | null; panelUrl: string }
+): string {
+  const n = negocio(lead);
+  if (d.family === 'claim') {
+    const link = links.claimUrl ? `\n\n${links.claimUrl}` : '';
+    if (d.touch === 1 && d.opened) {
+      return `¡Hola de nuevo! 😊 ¿Pudiste revisar el perfil que armamos para ${n}? Si algo no te convenció o te atoraste en algún paso, cuéntame y lo resolvemos juntos. Publicarlo toma un par de minutos:${link}`;
+    }
+    if (d.touch === 1) {
+      return `¡Hola! Te dejo otra vez el link de tu perfil por si se perdió entre tantos mensajes 🙌 Ahí lo revisas, ajustas tu precio y listo:${link}\n\nCualquier duda, aquí estoy.`;
+    }
+    return `Solo paso a recordarte que el perfil de ${n} sigue guardado 😊 Cuando tengas un ratito lo publicas desde aquí:${link}\n\nY si prefieres dejarlo para más adelante, también está perfecto.`;
+  }
+
+  if (d.reason === 'revision') {
+    return d.touch === 1
+      ? `¡Hola! 😊 El equipo revisó tu servicio de ${servicePhrase(lead.subcategory)} y dejó un par de ajustes para poder publicarlo. Los ves en tu panel:\n\n${links.panelUrl}\n\nSi algo no queda claro, escríbeme y te ayudo.`
+      : `¿Cómo vas con los ajustes de ${n}? Ya casi está 🙌 En cuanto los guardes lo volvemos a revisar:\n\n${links.panelUrl}\n\nSi te atoraste, dime y lo vemos juntos.`;
+  }
+  return d.touch === 1
+    ? `¡Qué gusto tenerte en Vivelo, ${n}! 🎉 Para aprobar tu servicio solo falta un detalle: unas fotos de tus eventos. Las agregas desde tu panel en un minuto:\n\n${links.panelUrl}\n\n¿Te ayudo con algo?`
+    : `¡Hola! 😊 Tu perfil de ${n} está a unas fotos de publicarse. Cuando puedas, súbelas aquí y lo revisamos enseguida:\n\n${links.panelUrl}\n\nSi tienes cualquier duda, aquí estoy.`;
+}
+
+/** Plantilla para fuera de la ventana de 24 h */
+export function recoveryTemplate(lead: Pick<RecoveryLead, 'business_name'>, d: RecoveryDecision): TemplateMessage {
+  return {
+    name: RECOVERY_TEMPLATES[d.family],
+    language: 'es_MX',
+    params: [{ name: 'nombre', value: 'equipo' }, { name: 'negocio', value: negocio(lead) }],
+  };
+}
+
+/** Plantillas de recordatorio ya aprobadas por Meta (se prende con env) */
+export function recoveryTemplatesEnabled(): boolean {
+  return process.env.OUTREACH_RECOVERY_TEMPLATES === 'true';
+}

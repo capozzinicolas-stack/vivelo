@@ -4,6 +4,7 @@ import { alertAdmins } from '@/lib/alerts';
 import { toMexicoE164 } from './normalize';
 import { viviGate, composeReply, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent } from './vivi';
 import { ensureClaimToken, claimUrl } from './claims';
+import { RECOVERY_TEMPLATES } from './recovery';
 import {
   OUTREACH_STEPS, buildTemplateMessage, dueStep, shouldMarkLost, afterSendUpdate, classifyReply,
   nextJanuary, claimLinkReply, OPT_OUT_REPLY, outreachSendEnabled, outreachTemplateSet, outreachDailyCap,
@@ -29,7 +30,7 @@ export interface StepResult {
   error?: string;
 }
 
-async function logEvent(supabase: SupabaseClient, e: {
+export async function logEvent(supabase: SupabaseClient, e: {
   lead_id: string; direction: 'outbound' | 'inbound'; step?: number | null; template_name?: string | null;
   body?: string | null; wa_message_id?: string | null; status: string; error?: string | null;
 }) {
@@ -87,6 +88,7 @@ export async function getOutreachLead(supabase: SupabaseClient, id: string): Pro
 /**
  * Mensajes de cadencia enviados hoy (UTC), para respetar el tope diario.
  * El webhook cambia 'sent' a 'delivered' / 'read', asi que cuentan todos menos los fallidos.
+ * Las plantillas de recordatorio tambien cuentan; el texto libre (ventana de 24 h) no.
  */
 export async function sentToday(supabase: SupabaseClient, now = new Date()): Promise<number> {
   const dayStart = new Date(now);
@@ -96,7 +98,7 @@ export async function sentToday(supabase: SupabaseClient, now = new Date()): Pro
     .select('id', { count: 'exact', head: true })
     .eq('direction', 'outbound')
     .in('status', ['sent', 'delivered', 'read'])
-    .not('step', 'is', null)
+    .or(`step.not.is.null,template_name.in.(${Object.values(RECOVERY_TEMPLATES).join(',')})`)
     .gte('created_at', dayStart.toISOString());
   return count ?? 0;
 }
