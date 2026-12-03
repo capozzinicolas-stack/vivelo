@@ -58,8 +58,8 @@ export default function TerminosProgramasProveedoresPage() {
               </p>
               <p>
                 <strong>1.3</strong> Durante los 3 meses calendario a partir del lanzamiento oficial, los Early Adopters
-                pagarán el 25% de la comisión estándar correspondiente a su categoría por cada venta completada en la
-                plataforma.
+                no pagarán comisión (0%) por las ventas completadas en la plataforma. El periodo se cuenta desde la fecha
+                del lanzamiento oficial, no desde la fecha de registro del Proveedor.
               </p>
               <p>
                 <strong>1.4</strong> Al término de los 3 meses, la comisión aplicable será la comisión estándar vigente

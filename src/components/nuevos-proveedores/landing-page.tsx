@@ -252,7 +252,7 @@ export function LandingPage({ faqItems }: LandingPageProps) {
               </div>
               <h3 className="text-xl font-bold text-[#43276c] mb-2">Early Adopter</h3>
               <p className="text-gray-500 text-sm leading-relaxed mb-4">
-                Ser de los primeros tiene sus ventajas. Paga solo 1/4 de la comision durante los primeros 3 meses.
+                Ser de los primeros tiene sus ventajas: 0% de comision durante los 3 meses posteriores al lanzamiento oficial de Vivelo. Despues, comision estandar.
               </p>
               <span className="inline-flex items-center text-sm font-semibold text-[#43276c] group-hover:gap-2 gap-1 transition-all">
                 Conoce mas <ChevronRight className="w-4 h-4" />
@@ -296,7 +296,7 @@ export function LandingPage({ faqItems }: LandingPageProps) {
             </p>
             <div className="bg-[#43276c]/5 rounded-xl p-5">
               <p className="text-xs font-semibold text-[#43276c] uppercase tracking-wider mb-1">El beneficio</p>
-              <p className="text-[#43276c] font-semibold text-base">Solo 1/4 de la comision durante 3 meses</p>
+              <p className="text-[#43276c] font-semibold text-base">0% de comision durante 3 meses desde el lanzamiento</p>
             </div>
             <div className="space-y-4">
               <div>
