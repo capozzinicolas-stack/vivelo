@@ -703,8 +703,30 @@ export interface ProviderLead {
   opt_out_at: string | null;
   notes: string | null;
   profile_id: string | null;
+  claim_token?: string | null;
+  claim_opened_at?: string | null;
+  claimed_at?: string | null;
+  outreach_step: number;
+  outreach_approved_at: string | null;
+  outreach_approved_by: string | null;
+  last_inbound_at: string | null;
+  last_inbound_text: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface LeadOutreachEvent {
+  id: string;
+  lead_id: string;
+  direction: 'outbound' | 'inbound';
+  channel: string;
+  step: number | null;
+  template_name: string | null;
+  body: string | null;
+  wa_message_id: string | null;
+  status: string;
+  error: string | null;
+  created_at: string;
 }
 
 export interface LeadSourcingRun {

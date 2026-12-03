@@ -1,0 +1,94 @@
+import { NextResponse } from 'next/server';
+import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { verifyKapsoSignature } from '@/lib/kapso';
+import { handleInboundMessage, handleStatusEvent } from '@/lib/prospecting/outreach-runner';
+
+/**
+ * POST /api/kapso/webhook — eventos de WhatsApp del numero de prospeccion.
+ * Firma: X-Webhook-Signature = HMAC-SHA256(body crudo, KAPSO_WEBHOOK_SECRET).
+ * Idempotencia: X-Idempotency-Key en kapso_webhook_events.
+ */
+
+interface KapsoMessage {
+  id?: string;
+  from?: string;
+  type?: string;
+  text?: { body?: string };
+  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
+  button?: { text?: string };
+  kapso?: { direction?: string; content?: string; statuses?: { status?: string; errors?: { code?: number; title?: string; message?: string }[] }[] };
+}
+interface KapsoPayload {
+  message?: KapsoMessage;
+  conversation?: { phone_number?: string };
+}
+
+function messageText(m: KapsoMessage): string {
+  return (
+    m.text?.body ||
+    m.interactive?.button_reply?.title ||
+    m.interactive?.list_reply?.title ||
+    m.button?.text ||
+    m.kapso?.content ||
+    ''
+  ).trim();
+}
+
+export async function POST(request: Request) {
+  const secret = process.env.KAPSO_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    console.error('[KapsoWebhook] KAPSO_WEBHOOK_SECRET no configurado');
+    return NextResponse.json({ error: 'No configurado' }, { status: 503 });
+  }
+
+  const raw = await request.text();
+  if (!verifyKapsoSignature(raw, request.headers.get('x-webhook-signature'), secret)) {
+    return NextResponse.json({ error: 'Firma invalida' }, { status: 401 });
+  }
+
+  let body: KapsoPayload & { batch?: boolean; data?: KapsoPayload[]; type?: string; event?: string };
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return NextResponse.json({ error: 'JSON invalido' }, { status: 400 });
+  }
+
+  const eventType = request.headers.get('x-webhook-event') || body.type || body.event || '';
+  const supabase = createAdminSupabaseClient();
+
+  const idemKey = request.headers.get('x-idempotency-key');
+  if (idemKey) {
+    const { error } = await supabase.from('kapso_webhook_events').insert({ idempotency_key: idemKey, event_type: eventType });
+    if (error?.code === '23505') return NextResponse.json({ duplicate: true });
+  }
+
+  const payloads: KapsoPayload[] = body.batch && Array.isArray(body.data) ? body.data : [body];
+
+  try {
+    for (const p of payloads) {
+      const m = p.message;
+      if (!m) continue;
+
+      if (eventType === 'whatsapp.message.received') {
+        if (m.kapso?.direction && m.kapso.direction !== 'inbound') continue;
+        const from = m.from || p.conversation?.phone_number || '';
+        const text = messageText(m);
+        if (!from || !text) continue;
+        const r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
+        console.log('[KapsoWebhook] inbound', JSON.stringify(r));
+      } else if (eventType.startsWith('whatsapp.message.') && m.id) {
+        const status = eventType.replace('whatsapp.message.', '');
+        if (!['delivered', 'read', 'failed'].includes(status)) continue;
+        const err = m.kapso?.statuses?.flatMap(s => s.errors || [])[0];
+        await handleStatusEvent(supabase, m.id, status, err ? `${err.code ?? ''} ${err.title ?? ''} ${err.message ?? ''}`.trim() : null);
+      }
+    }
+  } catch (err) {
+    console.error('[KapsoWebhook] Error procesando:', err);
+    // Liberar la llave para que Kapso reintente
+    if (idemKey) await supabase.from('kapso_webhook_events').delete().eq('idempotency_key', idemKey);
+    return NextResponse.json({ error: 'Error procesando' }, { status: 500 });
+  }
+
+  return NextResponse.json({ ok: true });
+}

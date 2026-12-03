@@ -393,6 +393,10 @@ export const UpdateLeadSchema = z.object({
   notes: z.string().max(2000).nullable().optional(),
 }).refine(d => d.status !== undefined || d.notes !== undefined, { message: 'Nada que actualizar' });
 
+export const LeadOutreachActionSchema = z.object({
+  action: z.enum(['approve', 'stop']),
+});
+
 export const RunLeadSearchSchema = z.object({
   targetKey: z.string().min(1),
   municipality: z.string().min(1),

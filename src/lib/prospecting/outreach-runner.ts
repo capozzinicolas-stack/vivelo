@@ -1,0 +1,225 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
+import { alertAdmins } from '@/lib/alerts';
+import { toMexicoE164 } from './normalize';
+import { ensureClaimToken, claimUrl } from './claims';
+import {
+  OUTREACH_STEPS, buildTemplateMessage, dueStep, shouldMarkLost, afterSendUpdate, classifyReply,
+  nextJanuary, claimLinkReply, OPT_OUT_REPLY, outreachSendEnabled, outreachTemplateSet, outreachDailyCap,
+  type OutreachLead, type TemplateMessage,
+} from './outreach';
+
+/**
+ * Lado servidor (service-role) de la cadencia de WhatsApp.
+ * Con OUTREACH_SEND_ENABLED distinto de 'true' nada sale: solo se reporta
+ * que se enviaria.
+ */
+
+const LEAD_COLUMNS = 'id, business_name, subcategory, municipality, rating, phone_e164, status, outreach_step, outreach_approved_at, opt_out_at, last_inbound_at, last_contacted_at, next_action_at, touch_count, claimed_at';
+
+type LeadRow = OutreachLead & { touch_count: number; claimed_at: string | null };
+
+export interface StepResult {
+  leadId: string;
+  business: string;
+  step: number;
+  template: string | null;
+  outcome: 'sent' | 'failed' | 'would_send' | 'no_template' | 'race';
+  error?: string;
+}
+
+async function logEvent(supabase: SupabaseClient, e: {
+  lead_id: string; direction: 'outbound' | 'inbound'; step?: number | null; template_name?: string | null;
+  body?: string | null; wa_message_id?: string | null; status: string; error?: string | null;
+}) {
+  const { error } = await supabase.from('lead_outreach_events').insert(e);
+  if (error) console.error('[Outreach] No se pudo guardar el evento:', error.message);
+}
+
+function templateSummary(tpl: TemplateMessage): string {
+  return `${tpl.name} ${tpl.params.map(p => `${p.name}=${p.value}`).join(' ')}`;
+}
+
+/** Envia (o simula) el paso `step` de un lead. Bloquea el paso antes de enviar para no duplicar. */
+export async function sendOutreachStep(supabase: SupabaseClient, lead: LeadRow, step: number, now = new Date()): Promise<StepResult> {
+  const base = { leadId: lead.id, business: lead.business_name, step };
+  const tpl = buildTemplateMessage(lead, step, outreachTemplateSet());
+  if (!tpl) return { ...base, template: null, outcome: 'no_template' };
+  if (!outreachSendEnabled()) return { ...base, template: tpl.name, outcome: 'would_send' };
+
+  // Lock optimista: solo un proceso avanza de step-1 a step
+  const { data: locked } = await supabase
+    .from('provider_leads')
+    .update(afterSendUpdate(step, lead.touch_count, now))
+    .eq('id', lead.id)
+    .eq('outreach_step', step - 1)
+    .is('opt_out_at', null)
+    .is('last_inbound_at', null)
+    .select('id');
+  if (!locked?.length) return { ...base, template: tpl.name, outcome: 'race' };
+
+  const res = await sendKapsoTemplate(lead.phone_e164!, tpl);
+  await logEvent(supabase, {
+    lead_id: lead.id, direction: 'outbound', step, template_name: tpl.name, body: templateSummary(tpl),
+    wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
+  });
+
+  if (!res.ok) {
+    // Revertir para reintentar manana
+    await supabase.from('provider_leads').update({
+      outreach_step: lead.outreach_step,
+      status: lead.status,
+      touch_count: lead.touch_count,
+      last_contacted_at: lead.last_contacted_at,
+      next_action_at: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+    }).eq('id', lead.id);
+    return { ...base, template: tpl.name, outcome: 'failed', error: res.error ?? undefined };
+  }
+  return { ...base, template: tpl.name, outcome: 'sent' };
+}
+
+export async function getOutreachLead(supabase: SupabaseClient, id: string): Promise<LeadRow | null> {
+  const { data } = await supabase.from('provider_leads').select(LEAD_COLUMNS).eq('id', id).maybeSingle<LeadRow>();
+  return data;
+}
+
+/** Mensajes de cadencia enviados hoy (UTC), para respetar el tope diario */
+export async function sentToday(supabase: SupabaseClient, now = new Date()): Promise<number> {
+  const dayStart = new Date(now);
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const { count } = await supabase
+    .from('lead_outreach_events')
+    .select('id', { count: 'exact', head: true })
+    .eq('direction', 'outbound')
+    .eq('status', 'sent')
+    .not('step', 'is', null)
+    .gte('created_at', dayStart.toISOString());
+  return count ?? 0;
+}
+
+/** Corre la cadencia: envia los pasos vencidos (hasta el tope) y marca 'lost' a quien no respondio. */
+export async function processDueOutreach(supabase: SupabaseClient, now = new Date()) {
+  const enabled = outreachSendEnabled();
+  const cap = outreachDailyCap();
+  let remaining = Math.max(0, cap - (await sentToday(supabase, now)));
+
+  const { data: due, error } = await supabase
+    .from('provider_leads')
+    .select(LEAD_COLUMNS)
+    .not('outreach_approved_at', 'is', null)
+    .is('opt_out_at', null)
+    .is('last_inbound_at', null)
+    .in('status', ['qualified', 'contacted'])
+    .lt('outreach_step', OUTREACH_STEPS)
+    .lte('next_action_at', now.toISOString())
+    .order('next_action_at', { ascending: true })
+    .limit(200);
+  if (error) throw new Error(`No se pudieron leer los leads: ${error.message}`);
+
+  const results: StepResult[] = [];
+  for (const lead of (due || []) as LeadRow[]) {
+    const step = dueStep(lead, now);
+    if (!step) continue;
+    if (enabled && remaining <= 0) break;
+    const r = await sendOutreachStep(supabase, lead, step, now);
+    results.push(r);
+    if (r.outcome === 'sent') remaining--;
+  }
+
+  // Cierre enviado hace 7+ dias sin respuesta → perdido
+  const { data: finished } = await supabase
+    .from('provider_leads')
+    .select(LEAD_COLUMNS)
+    .eq('status', 'contacted')
+    .gte('outreach_step', OUTREACH_STEPS)
+    .is('last_inbound_at', null);
+  const lostIds = ((finished || []) as LeadRow[]).filter(l => shouldMarkLost(l, now)).map(l => l.id);
+  if (lostIds.length) {
+    await supabase.from('provider_leads').update({ status: 'lost', next_action_at: null }).in('id', lostIds);
+  }
+
+  return { enabled, cap, remaining, results, markedLost: lostIds.length };
+}
+
+export interface InboundMessage {
+  from: string;
+  text: string;
+  waMessageId: string | null;
+}
+
+/** Respuesta de un lead: corta la cadencia, aplica BAJA y manda el link de reclamo. */
+export async function handleInboundMessage(supabase: SupabaseClient, msg: InboundMessage, now = new Date()) {
+  const phone = toMexicoE164(msg.from);
+  if (!phone) return { matched: false as const };
+  const { data: lead } = await supabase
+    .from('provider_leads')
+    .select(LEAD_COLUMNS)
+    .eq('phone_e164', phone)
+    .maybeSingle<LeadRow>();
+  if (!lead) return { matched: false as const };
+
+  await logEvent(supabase, { lead_id: lead.id, direction: 'inbound', body: msg.text.slice(0, 2000), wa_message_id: msg.waMessageId, status: 'received' });
+
+  const intent = classifyReply(msg.text);
+  const earlyStage = ['qualified', 'contacted', 'replied', 'lost'].includes(lead.status);
+  const update: Record<string, unknown> = {
+    last_inbound_at: now.toISOString(),
+    last_inbound_text: msg.text.slice(0, 500),
+    next_action_at: null,
+  };
+  if (intent === 'opt_out') {
+    update.status = 'opted_out';
+    update.opt_out_at = now.toISOString();
+  } else if (intent === 'later' && earlyStage) {
+    update.status = 'lost';
+    update.next_action_at = nextJanuary(now).toISOString();
+  } else if (intent === 'not_now' && earlyStage) {
+    update.status = 'lost';
+  } else if (intent === 'interested' && earlyStage) {
+    update.status = 'replied';
+  }
+  await supabase.from('provider_leads').update(update).eq('id', lead.id);
+
+  const enabled = outreachSendEnabled();
+  let autoReply: string | null = null;
+  if (intent === 'opt_out') {
+    autoReply = OPT_OUT_REPLY;
+  } else if (intent === 'interested' && !lead.claimed_at) {
+    const { count } = await supabase
+      .from('lead_outreach_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('lead_id', lead.id)
+      .eq('template_name', 'claim_link')
+      .eq('status', 'sent');
+    if (!count) {
+      const token = await ensureClaimToken(supabase, lead.id);
+      if (token) autoReply = claimLinkReply(lead.business_name, claimUrl(token));
+    }
+  }
+
+  if (autoReply && enabled) {
+    const res = await sendKapsoText(phone, autoReply);
+    await logEvent(supabase, {
+      lead_id: lead.id, direction: 'outbound', template_name: intent === 'opt_out' ? 'opt_out_ack' : 'claim_link',
+      body: autoReply, wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
+    });
+  }
+
+  if (intent === 'interested') {
+    await alertAdmins(`Respondio un lead: ${lead.business_name}`, [
+      `Mensaje: "${msg.text.slice(0, 300)}"`,
+      `Telefono: ${phone}`,
+      autoReply && enabled ? 'Se le envio automaticamente su link de "Reclama tu perfil".' : 'No se envio respuesta automatica (envio apagado o ya tenia el link).',
+      'Contestale desde WhatsApp si tiene dudas.',
+    ]);
+  }
+
+  return { matched: true as const, leadId: lead.id, intent, autoReplied: !!(autoReply && enabled) };
+}
+
+/** Actualiza el estado de un mensaje saliente (delivered / read / failed) */
+export async function handleStatusEvent(supabase: SupabaseClient, waMessageId: string, status: string, error: string | null) {
+  const update: Record<string, unknown> = { status };
+  if (error) update.error = error.slice(0, 500);
+  await supabase.from('lead_outreach_events').update(update).eq('wa_message_id', waMessageId).eq('direction', 'outbound');
+}
