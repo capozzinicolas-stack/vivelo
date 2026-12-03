@@ -711,6 +711,8 @@ export interface ProviderLead {
   outreach_approved_by: string | null;
   last_inbound_at: string | null;
   last_inbound_text: string | null;
+  vivi_paused_at?: string | null;
+  vivi_pause_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

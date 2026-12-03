@@ -1,0 +1,140 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { z } from 'zod';
+import { servicePhrase } from './outreach';
+
+/**
+ * Vivi para proveedores: contesta por WhatsApp a los leads de prospeccion
+ * que responden a la cadencia. Conoce al lead (negocio, giro, zona, rating,
+ * si ya reclamo su perfil) y el historial de la conversacion.
+ *
+ * Reglas duras que NO decide el modelo:
+ * - BAJA/STOP lo resuelve classifyReply antes de llegar aqui.
+ * - El link de reclamo lo pega el codigo (el modelo nunca escribe URLs propias).
+ * - Tope de respuestas por lead; al llegar, se pasa a humano.
+ * - Si pide una persona o Vivi no sabe → handoff: se pausa y se avisa al admin.
+ */
+
+export const VIVI_MAX_REPLIES = 10;
+/** Espera antes de contestar, para juntar mensajes seguidos del mismo lead */
+export const VIVI_DEBOUNCE_MS = 6000;
+
+export interface ViviLead {
+  business_name: string;
+  subcategory: string | null;
+  municipality: string | null;
+  rating: number | null;
+  status: string;
+  claimed_at: string | null;
+  vivi_paused_at: string | null;
+}
+
+export interface ViviEvent {
+  direction: 'inbound' | 'outbound';
+  template_name: string | null;
+  body: string | null;
+  created_at: string;
+}
+
+/** Que decia cada plantilla, para que Vivi entienda la conversacion */
+const TEMPLATE_GIST: Record<string, string> = {
+  prosp_out_vive_noname: 'Primer mensaje: vimos su trabajo y lo invitamos a publicar gratis en Vivelo.',
+  vivelo_perfil_listo: 'Primer mensaje: ya le armamos un perfil con su rating y zona; solo falta que lo revise y publique.',
+  vivelo_early_adopter: 'Seguimiento dia 7: beneficio Early Adopter (0% de comision los 3 meses despues del lanzamiento).',
+  vivelo_cierre: 'Ultimo seguimiento dia 14: cerramos la invitacion, puede escribir cuando quiera.',
+  claim_link: 'Le mandamos el link para reclamar su perfil.',
+  opt_out_ack: 'Confirmamos que no le volveremos a escribir.',
+};
+
+export type ViviGate = 'reply' | 'paused' | 'limit';
+
+export function viviGate(lead: Pick<ViviLead, 'vivi_paused_at'>, repliesSoFar: number): ViviGate {
+  if (lead.vivi_paused_at) return 'paused';
+  if (repliesSoFar >= VIVI_MAX_REPLIES) return 'limit';
+  return 'reply';
+}
+
+/** Transcripcion legible de los ultimos eventos (mas viejo primero) */
+export function buildTranscript(events: ViviEvent[], max = 20): string {
+  return events
+    .slice(-max)
+    .map(e => {
+      if (e.direction === 'inbound') return `PROVEEDOR: ${e.body ?? ''}`;
+      if (e.template_name === 'vivi') return `VIVI: ${e.body ?? ''}`;
+      const gist = (e.template_name && TEMPLATE_GIST[e.template_name]) || e.body || 'Mensaje de Vivelo';
+      return `VIVELO (automatico): ${gist}`;
+    })
+    .join('\n');
+}
+
+export function leadContext(lead: ViviLead): string {
+  return [
+    `Negocio: ${lead.business_name}`,
+    `Giro: ${servicePhrase(lead.subcategory)}`,
+    `Zona: ${lead.municipality || 'sin dato'}`,
+    `Rating en Google: ${lead.rating ?? 'sin dato'}`,
+    `Ya reclamo su perfil en Vivelo: ${lead.claimed_at ? 'si' : 'no'}`,
+  ].join('\n');
+}
+
+export type ViviAction = 'none' | 'send_claim_link' | 'handoff';
+
+/** Texto final: la respuesta de Vivi + el link (si aplica), pegado por codigo */
+export function composeReply(reply: string, action: ViviAction, link: string | null): string {
+  const text = reply.trim();
+  if (action === 'send_claim_link' && link) return `${text}\n\n${link}`;
+  return text;
+}
+
+export const VIVI_SYSTEM = `Eres Vivi, del equipo de Vivelo (solovivelo.com), un marketplace mexicano de servicios para eventos (taquizas, banquetes, reposteria, DJ, foto, decoracion, mobiliario, meseros, belleza) en CDMX y Estado de Mexico.
+
+Estas contestando por WhatsApp a un NEGOCIO DE EVENTOS (proveedor) al que Vivelo invito a publicar su perfil. Tu objetivo: resolver sus dudas y que reclame y publique su perfil.
+
+Lo que si es cierto (no inventes nada fuera de esto):
+- Publicar en Vivelo es gratis: sin cuota de registro ni mensualidad. Solo se cobra comision cuando el proveedor vende.
+- La comision estandar es 12% por venta; puede variar por categoria. Si piden el porcentaje exacto de su categoria y no basta con eso, pasa a humano.
+- Early Adopter: los proveedores que entran ahora tienen 0% de comision durante los 3 meses posteriores al lanzamiento oficial de Vivelo.
+- Ya le armamos un perfil con la informacion publica de su negocio. Con el link de reclamo lo revisa, ajusta sus precios y fotos, y lo publica en unos minutos.
+- Cada proveedor define sus precios, zonas de cobertura y politica de cancelacion.
+- El cliente paga con tarjeta via Stripe al reservar. El proveedor tiene 48 h para aceptar la reserva; el cobro se hace cuando acepta. El proveedor recibe su pago despues de realizar el servicio, a su CLABE.
+- Para cobrar debe completar sus datos de empresa y bancarios (RFC, CLABE) en su panel.
+- Los servicios nuevos pasan por revision del equipo (24-48 h) antes de aparecer publicados.
+
+Estilo:
+- Español mexicano, tuteo, cercano y profesional. Mensajes cortos: 1 a 3 oraciones, maximo 1 emoji.
+- Una sola pregunta o siguiente paso por mensaje. Nunca presiones ni repitas el mismo argumento.
+- Nunca escribas URLs ni telefonos: si toca mandar el link de reclamo, usa action "send_claim_link" y el sistema lo pega.
+- No prometas clientes, ventas, fechas ni montos. No hables de otros proveedores.
+- Si el mensaje no tiene que ver con Vivelo, contesta breve y regresa al tema.
+
+Acciones:
+- "send_claim_link": cuando muestre interes, pregunte como registrarse o pida el link, y aun no reclama su perfil. No lo mandes si ya se lo mandaste en los ultimos mensajes, salvo que lo pida.
+- "handoff": si pide hablar con una persona, tiene una queja, pregunta algo que no esta arriba, o es un cliente buscando contratar (no un proveedor). Tu reply avisa que alguien del equipo le escribe pronto.
+- "none": en cualquier otro caso.
+- Si dice que ahora no o que le escribamos despues, agradece en una frase y despidete (action "none").`;
+
+const ViviOutputSchema = z.object({
+  reply: z.string().describe('Mensaje de WhatsApp para el proveedor, 1-3 oraciones, sin URLs'),
+  action: z.enum(['none', 'send_claim_link', 'handoff']),
+  handoff_reason: z.string().describe('Si action es handoff, por que en una frase; si no, cadena vacia'),
+});
+
+export type ViviOutput = z.infer<typeof ViviOutputSchema>;
+
+export async function draftViviReply(lead: ViviLead, events: ViviEvent[]): Promise<ViviOutput> {
+  const client = new Anthropic();
+  const response = await client.messages.parse({
+    model: 'claude-opus-5-5',
+    max_tokens: 4000,
+    output_config: { effort: 'low', format: zodOutputFormat(ViviOutputSchema) },
+    system: VIVI_SYSTEM,
+    messages: [{
+      role: 'user',
+      content: `Datos del proveedor:\n${leadContext(lead)}\n\nConversacion (mas reciente al final):\n${buildTranscript(events)}\n\nEscribe la siguiente respuesta de Vivi.`,
+    }],
+  });
+  if (response.stop_reason === 'refusal' || !response.parsed_output) {
+    return { reply: 'Gracias por escribirnos. Alguien del equipo te contesta en un momento.', action: 'handoff', handoff_reason: 'Vivi no pudo generar respuesta' };
+  }
+  return response.parsed_output;
+}

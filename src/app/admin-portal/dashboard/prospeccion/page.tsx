@@ -204,6 +204,25 @@ export default function AdminProspeccionPage() {
     }
   };
 
+  const toggleVivi = async (lead: ProviderLead) => {
+    const action = lead.vivi_paused_at ? 'vivi_resume' : 'vivi_pause';
+    try {
+      const res = await fetch(`/api/admin/leads/${lead.id}/outreach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error');
+      const paused = action === 'vivi_pause';
+      setHistoryLead({ ...lead, vivi_paused_at: paused ? new Date().toISOString() : null, vivi_pause_reason: paused ? 'Pausada manualmente por un admin' : null });
+      toast({ title: paused ? 'Vivi pausada' : 'Vivi reactivada', description: lead.business_name });
+      reload();
+    } catch (err) {
+      toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
+    }
+  };
+
   const openHistory = async (lead: ProviderLead) => {
     setHistoryLead(lead);
     setHistory(null);
@@ -491,6 +510,18 @@ export default function AdminProspeccionPage() {
       <Dialog open={!!historyLead} onOpenChange={open => { if (!open) setHistoryLead(null); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>WhatsApp · {historyLead?.business_name}</DialogTitle></DialogHeader>
+          {historyLead && (
+            <div className="flex items-center justify-between gap-2 rounded-md border p-2 text-xs">
+              <span>
+                {historyLead.vivi_paused_at
+                  ? <>Vivi pausada{historyLead.vivi_pause_reason ? `: ${historyLead.vivi_pause_reason}` : ''}. Contesta tú desde WhatsApp.</>
+                  : 'Vivi contesta automáticamente a este lead.'}
+              </span>
+              <Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs" onClick={() => toggleVivi(historyLead)}>
+                {historyLead.vivi_paused_at ? 'Reactivar Vivi' : 'Pausar Vivi'}
+              </Button>
+            </div>
+          )}
           {history === null ? (
             <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>
           ) : history.length === 0 ? (
@@ -498,7 +529,8 @@ export default function AdminProspeccionPage() {
           ) : (
             <div className="max-h-[60vh] space-y-2 overflow-y-auto">
               {history.map(e => (
-                <div key={e.id} className={`rounded-lg p-2 text-sm ${e.direction === 'inbound' ? 'bg-muted mr-8' : 'bg-emerald-50 ml-8'}`}>
+                <div key={e.id} className={`rounded-lg p-2 text-sm ${e.direction === 'inbound' ? 'bg-muted mr-8' : e.template_name === 'vivi' ? 'bg-violet-50 ml-8' : 'bg-emerald-50 ml-8'}`}>
+                  {e.template_name === 'vivi' && <div className="mb-0.5 text-[11px] font-medium text-violet-700">Vivi (IA)</div>}
                   <div className="whitespace-pre-wrap break-words">{e.body || e.template_name}</div>
                   <div className="mt-1 text-[11px] text-muted-foreground">
                     {new Date(e.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}

@@ -1,13 +1,16 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { verifyKapsoSignature } from '@/lib/kapso';
-import { handleInboundMessage, handleStatusEvent } from '@/lib/prospecting/outreach-runner';
+import { handleInboundMessage, handleStatusEvent, respondWithVivi } from '@/lib/prospecting/outreach-runner';
 
 /**
  * POST /api/kapso/webhook — eventos de WhatsApp del numero de prospeccion.
  * Firma: X-Webhook-Signature = HMAC-SHA256(body crudo, KAPSO_WEBHOOK_SECRET).
  * Idempotencia: X-Idempotency-Key en kapso_webhook_events.
+ * Vivi contesta despues de responder 200 a Kapso (after()).
  */
+
+export const maxDuration = 60;
 
 interface KapsoMessage {
   id?: string;
@@ -76,6 +79,17 @@ export async function POST(request: Request) {
         if (!from || !text) continue;
         const r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
         console.log('[KapsoWebhook] inbound', JSON.stringify(r));
+        if (r.matched && r.viviShouldReply) {
+          const leadId = r.leadId;
+          after(async () => {
+            try {
+              const v = await respondWithVivi(createAdminSupabaseClient(), leadId, m.id ?? null);
+              console.log('[Vivi]', leadId, JSON.stringify(v));
+            } catch (err) {
+              console.error('[Vivi] Error contestando', leadId, err);
+            }
+          });
+        }
       } else if (eventType.startsWith('whatsapp.message.') && m.id) {
         const status = eventType.replace('whatsapp.message.', '');
         if (!['delivered', 'read', 'failed'].includes(status)) continue;
