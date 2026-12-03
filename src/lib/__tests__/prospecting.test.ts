@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { toMexicoE164, splitWebsite } from '../prospecting/normalize';
-import { scoreLead, isQualified } from '../prospecting/scoring';
+import { scoreLead, isQualified, looksLikeVenue } from '../prospecting/scoring';
 import { orderedQueries, pickNextQueries, SOURCING_TARGETS, SOURCING_AREAS } from '../prospecting/targets';
 import { placeToLead } from '../prospecting/sourcing';
-import type { PlaceResult } from '../prospecting/places';
+import { placeLocation, type PlaceResult } from '../prospecting/places';
 
 describe('toMexicoE164', () => {
   it('normaliza formatos comunes', () => {
@@ -149,5 +149,65 @@ describe('placeToLead', () => {
       ],
     }, planned, 50);
     expect(lead.zone).toBe('ciudad-de-mexico');
+  });
+});
+
+// Casos tomados del primer lote real (meseros en Coyoacán, 2026-12-03)
+describe('calibracion con lote real', () => {
+  const base = { businessStatus: 'OPERATIONAL', phoneE164: '+525512345678', zone: 'ciudad-de-mexico', targetWeight: 9 };
+
+  it('proveedor solido califica', () => {
+    const s = { ...base, businessName: 'Batari Eventos', rating: 4.7, reviewsCount: 18, website: 'https://batari.mx' };
+    const r = scoreLead(s);
+    expect(r.score).toBe(85);
+    expect(isQualified(s, r)).toBe(true);
+  });
+
+  it('rating bajo resta y no califica', () => {
+    const s = { ...base, businessName: 'Meseros Para eventos renta de loza', rating: 3.3, reviewsCount: 7, website: 'https://x.mx' };
+    const r = scoreLead(s);
+    expect(r.score).toBe(40);
+    expect(isQualified(s, r)).toBe(false);
+  });
+
+  it('rating 3.9 con muchas resenas queda abajo del umbral', () => {
+    const s = { ...base, businessName: 'Servicios para eventos: Salas lounge', rating: 3.9, reviewsCount: 50, website: 'https://x.mx' };
+    expect(isQualified(s, scoreLead(s))).toBe(false);
+  });
+
+  it('un jardin de eventos no pasa a outreach aunque tenga buen score', () => {
+    const s = { ...base, businessName: 'Nisa Eventos Jardin Oasis Coyoacan', rating: 4.6, reviewsCount: 38, website: 'https://x.mx' };
+    const r = scoreLead(s);
+    expect(looksLikeVenue(s.businessName)).toBe(true);
+    expect(r.reasons).toContain('parece venue: revisar a mano');
+    expect(isQualified(s, r)).toBe(false);
+  });
+
+  it('no confunde un nombre normal con venue', () => {
+    expect(looksLikeVenue('Barman y meseros CDMX')).toBe(false);
+    expect(looksLikeVenue('Taquizas Don Chema')).toBe(false);
+  });
+});
+
+describe('placeLocation: alcaldia en vez de colonia', () => {
+  const known = SOURCING_AREAS.map(a => a.municipality);
+  const cdmx = [{ longText: 'Ciudad de México', shortText: 'CDMX', types: ['administrative_area_level_1'] }];
+
+  it.each([
+    ['Av. Río Churubusco 316-Loc 4, Del Carmen, Coyoacán, 04100 Ciudad de México, CDMX', 'Coyoacán'],
+    ['Manzano Local 2, Chamontoya, Álvaro Obregón, 01857 Ciudad de México, CDMX', 'Álvaro Obregón'],
+    ['Av. Morelos 697 A, Jardín Balbuena, Venustiano Carranza, 15900 Ciudad de México, CDMX', 'Venustiano Carranza'],
+    ['La Concepción, Coyoacán, 04020 Coyoacán, CDMX', 'Coyoacán'],
+    ['Av Canal Nacional 869, sección IX-A, CP 04909 Coyoacan, Ejido Culhuacan, Coyoacán, 04909 Ciudad de México, CDMX', 'Coyoacán'],
+  ])('%s → %s', (address, expected) => {
+    const loc = placeLocation({ id: 'x', formattedAddress: address, addressComponents: [
+      { longText: 'Colonia X', shortText: 'X', types: ['sublocality_level_1'] }, ...cdmx,
+    ] }, known);
+    expect(loc.municipality).toBe(expected);
+  });
+
+  it('sin coincidencia queda vacio (el caller usa el municipio de la busqueda)', () => {
+    const loc = placeLocation({ id: 'x', formattedAddress: 'Calle 1, Colonia Rara, 04000 Ciudad de México, CDMX', addressComponents: cdmx }, known);
+    expect(loc.municipality).toBe('');
   });
 });

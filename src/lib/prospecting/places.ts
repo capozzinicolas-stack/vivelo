@@ -106,14 +106,32 @@ export async function searchPlacesText(query: string, maxPages = 3): Promise<Tex
   return { places, requests };
 }
 
-/** Saca estado / municipio / localidad de los addressComponents */
-export function placeLocation(p: PlaceResult): { state: string; municipality: string; locality: string } {
+const fold = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+/**
+ * Saca estado / municipio (alcaldia) / localidad.
+ * En CDMX Google casi nunca manda administrative_area_level_2 y
+ * sublocality_level_1 es la COLONIA, no la alcaldia. Por eso el municipio sale
+ * de: level_2 → un segmento de formattedAddress que sea un municipio conocido
+ * → vacio (el caller usa el municipio de la busqueda).
+ */
+export function placeLocation(
+  p: PlaceResult,
+  knownMunicipalities: string[] = [],
+): { state: string; municipality: string; locality: string } {
   const comps = p.addressComponents || [];
   const get = (type: string) => comps.find(c => c.types?.includes(type))?.longText || '';
   const locality = get('locality');
-  return {
-    state: get('administrative_area_level_1'),
-    municipality: get('administrative_area_level_2') || get('sublocality_level_1') || locality,
-    locality,
-  };
+
+  let municipality = get('administrative_area_level_2');
+  if (!municipality && p.formattedAddress && knownMunicipalities.length) {
+    const known = new Map(knownMunicipalities.map(m => [fold(m), m]));
+    const segment = p.formattedAddress
+      .split(',')
+      .map(seg => fold(seg.replace(/^\s*(c\.?p\.?\s*)?\d{5}\s*/i, '')))
+      .find(seg => known.has(seg));
+    if (segment) municipality = known.get(segment)!;
+  }
+
+  return { state: get('administrative_area_level_1'), municipality, locality };
 }

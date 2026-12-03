@@ -3,7 +3,9 @@ import { mapPlaceToZone } from '@/lib/zone-mapping';
 import { searchPlacesText, placeLocation, type PlaceResult } from './places';
 import { toMexicoE164, e164ToNational, splitWebsite } from './normalize';
 import { scoreLead, isQualified, DEFAULT_SCORE_THRESHOLD } from './scoring';
-import { pickNextQueries, type PlannedQuery } from './targets';
+import { pickNextQueries, SOURCING_AREAS, type PlannedQuery } from './targets';
+
+const KNOWN_MUNICIPALITIES = SOURCING_AREAS.map(a => a.municipality);
 
 /**
  * Orquesta una busqueda: Google Places → normaliza → dedup → score → inserta
@@ -49,7 +51,7 @@ export interface LeadRow {
 
 /** Convierte un resultado de Google en fila de provider_leads. Puro. */
 export function placeToLead(p: PlaceResult, planned: PlannedQuery, threshold: number): LeadRow {
-  const loc = placeLocation(p);
+  const loc = placeLocation(p, KNOWN_MUNICIPALITIES);
   const zone = loc.state
     ? mapPlaceToZone({ administrative_area_level_1: loc.state, administrative_area_level_2: loc.municipality, locality: loc.locality })
     : null;
