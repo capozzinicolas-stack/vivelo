@@ -275,6 +275,7 @@ export const ADMIN_LEVEL_CONFIG: Record<AdminLevel, {
       '/dashboard/contenido',
       '/dashboard/notificaciones',
       '/dashboard/whatsapp',
+      '/dashboard/prospeccion',
       '/dashboard/perfil',
     ],
   },

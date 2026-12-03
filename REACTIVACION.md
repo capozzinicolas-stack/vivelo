@@ -312,6 +312,14 @@ Los ítems S del bloque crítico/alto se resuelven en ~2–3 días de trabajo.
 | P3 | Generador IA de servicio + embudo en admin | 4–6 días |
 | P4 | Instagram/Bright Data, analytics de demanda para priorizar, A/B de copies | continuo |
 
+**Estado P1 (rama `feat/prospeccion-p1`, 2026-12-02):** código listo, falta activarlo.
+- [x] Migración `00129_provider_leads.sql`: `provider_leads` + `lead_sourcing_runs`, solo admin por RLS. **No aplicada en prod.**
+- [x] `src/lib/prospecting/`: 9 búsquedas × 30 municipios de CDMX/EdoMex, intercaladas según la meta por categoría. Incluye cliente de Places API (New), normalización de teléfono e Instagram, dedup (place_id, teléfono, IG y `profiles.phone`) y score 0–100 con umbral 50. 13 tests.
+- [x] Cron `/api/cron/source-leads` diario a las 16:00 UTC. Tope `PROSPECTING_DAILY_REQUESTS` (30 llamadas al día ≈ 900 al mes) y pausa con `PROSPECTING_ENABLED=false`.
+- [x] Panel `/dashboard/prospeccion` (admin): embudo, uso de cuota, búsqueda manual, filtros, cambio de status y export CSV/XLSX.
+- [ ] **Nick:** crear en Google Cloud una llave server-side restringida a *Places API (New)* y cargarla con `vercel env add GOOGLE_PLACES_API_KEY production`. Costo: SKU *Text Search Enterprise*, con ~1,000 llamadas gratis al mes (verificar en la consola) y alerta de presupuesto.
+- [ ] Aplicar la 00129 en prod y hacer el primer lote manual desde el panel para calibrar el score.
+
 **Métricas meta (para calibrar después del primer lote):** respuesta ≥ 15 %, registro ≥ 5 % de contactados, servicio publicado ≥ 60 % de registrados.
 
 ## Incidente 2026-12-01: RLS desactivado en `profiles`

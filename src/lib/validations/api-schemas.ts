@@ -382,6 +382,22 @@ export const AdminWhatsAppNotifySchema = z.object({
   serviceId: z.string().uuid().optional(),
 });
 
+// ─── Prospeccion (admin) ────────────────────────────────────────────────────
+export const LEAD_STATUSES = [
+  'new', 'qualified', 'contacted', 'replied', 'meeting', 'registered',
+  'service_published', 'first_sale', 'lost', 'opted_out', 'discarded',
+] as const;
+
+export const UpdateLeadSchema = z.object({
+  status: z.enum(LEAD_STATUSES).optional(),
+  notes: z.string().max(2000).nullable().optional(),
+}).refine(d => d.status !== undefined || d.notes !== undefined, { message: 'Nada que actualizar' });
+
+export const RunLeadSearchSchema = z.object({
+  targetKey: z.string().min(1),
+  municipality: z.string().min(1),
+});
+
 export async function validateBody<T>(
   request: Request,
   schema: z.ZodSchema<T>
