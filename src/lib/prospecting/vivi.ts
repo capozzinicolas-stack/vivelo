@@ -44,6 +44,8 @@ const TEMPLATE_GIST: Record<string, string> = {
   vivelo_cierre: 'Ultimo seguimiento dia 14: cerramos la invitacion, puede escribir cuando quiera.',
   claim_link: 'Le mandamos el link para reclamar su perfil.',
   opt_out_ack: 'Confirmamos que no le volveremos a escribir.',
+  vivelo_perfil_pendiente: 'Recordatorio: su perfil sigue guardado y le ofrecimos reenviarle el link o ayudarle si se atoro.',
+  vivelo_completa_perfil: 'Recordatorio: ya reclamo su perfil y le falta completar su servicio (fotos o ajustes) para aprobarlo.',
 };
 
 export type ViviGate = 'reply' | 'paused' | 'limit';
@@ -60,7 +62,7 @@ export function buildTranscript(events: ViviEvent[], max = 20): string {
     .slice(-max)
     .map(e => {
       if (e.direction === 'inbound') return `PROVEEDOR: ${e.body ?? ''}`;
-      if (e.template_name === 'vivi') return `VIVI: ${e.body ?? ''}`;
+      if (e.template_name === 'vivi' || e.template_name?.startsWith('recovery_')) return `VIVI: ${e.body ?? ''}`;
       const gist = (e.template_name && TEMPLATE_GIST[e.template_name]) || e.body || 'Mensaje de Vivelo';
       return `VIVELO (automatico): ${gist}`;
     })

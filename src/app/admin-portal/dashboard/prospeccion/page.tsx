@@ -13,6 +13,7 @@ import type { ExportColumn } from '@/lib/export';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Loader2, Search, MapPin, ExternalLink, Instagram, AlertTriangle, Radar, Link2, Send, MessageCircle, PauseCircle } from 'lucide-react';
 import { ProspectingFunnel } from '@/components/admin/prospecting-funnel';
+import { isRecoveryEvent } from '@/lib/prospecting/recovery';
 import type { ProviderLead, LeadSourcingRun, LeadStatus, LeadOutreachEvent } from '@/types/database';
 
 const STATUS_CONFIG: Record<LeadStatus, { label: string; className: string }> = {
@@ -527,8 +528,9 @@ export default function AdminProspeccionPage() {
           ) : (
             <div className="max-h-[60vh] space-y-2 overflow-y-auto">
               {history.map(e => (
-                <div key={e.id} className={`rounded-lg p-2 text-sm ${e.direction === 'inbound' ? 'bg-muted mr-8' : e.template_name === 'vivi' ? 'bg-violet-50 ml-8' : 'bg-emerald-50 ml-8'}`}>
+                <div key={e.id} className={`rounded-lg p-2 text-sm ${e.direction === 'inbound' ? 'bg-muted mr-8' : e.template_name === 'vivi' ? 'bg-violet-50 ml-8' : isRecoveryEvent(e.template_name) ? 'bg-amber-50 ml-8' : 'bg-emerald-50 ml-8'}`}>
                   {e.template_name === 'vivi' && <div className="mb-0.5 text-[11px] font-medium text-violet-700">Vivi (IA)</div>}
+                  {e.direction === 'outbound' && isRecoveryEvent(e.template_name) && <div className="mb-0.5 text-[11px] font-medium text-amber-700">Recordatorio automatico</div>}
                   <div className="whitespace-pre-wrap break-words">{e.body || e.template_name}</div>
                   <div className="mt-1 text-[11px] text-muted-foreground">
                     {new Date(e.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}

@@ -1,0 +1,136 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
+import { claimUrl } from './claims';
+import { logEvent } from './outreach-runner';
+import { outreachSendEnabled } from './outreach';
+import {
+  recoveryDue, recoveryText, recoveryTemplate, recoveryFamilyOf, recoveryTemplatesEnabled,
+  RECOVERY_TEXT_EVENT, type RecoveryLead, type RecoveryContext, type RecoveryDecision,
+} from './recovery';
+
+/**
+ * Lado servidor de los recordatorios (ver recovery.ts). Corre dentro del
+ * cron diario de outreach, despues de la cadencia, con el tope que sobre.
+ */
+
+const COLUMNS = 'id, business_name, subcategory, phone_e164, status, outreach_step, opt_out_at, vivi_paused_at, last_inbound_at, last_contacted_at, claim_token, claim_opened_at, claimed_at, profile_id, claimed_service_id';
+
+type Row = RecoveryLead & { id: string; phone_e164: string | null; claimed_service_id: string | null };
+
+interface OutEvent { lead_id: string; template_name: string | null; body: string | null; status: string; created_at: string }
+
+export interface RecoveryResult {
+  leadId: string;
+  business: string;
+  family: RecoveryDecision['family'];
+  touch: number;
+  mode: RecoveryDecision['mode'];
+  outcome: 'sent' | 'failed' | 'would_send' | 'no_template' | 'cap';
+  error?: string;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function siteUrl(): string {
+  return process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') || 'https://solovivelo.com';
+}
+
+/** Arma el contexto de cada lead a partir de sus mensajes salientes */
+export function buildRecoveryContext(events: OutEvent[], service: RecoveryContext['service'], hasActiveService: boolean): RecoveryContext {
+  const ok = events.filter(e => e.status !== 'failed').sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const touches = ok.flatMap(e => {
+    const family = recoveryFamilyOf(e.template_name);
+    return family ? [{ family, at: e.created_at }] : [];
+  });
+  const withLink = ok.filter(e => e.body?.includes('/reclama/'));
+  return {
+    touches,
+    lastOutboundAt: ok.length ? ok[ok.length - 1].created_at : null,
+    linkSentAt: withLink.length ? withLink[withLink.length - 1].created_at : null,
+    service,
+    hasActiveService,
+  };
+}
+
+export async function processRecovery(supabase: SupabaseClient, capRemaining: number, now = new Date()) {
+  const enabled = outreachSendEnabled();
+  const templatesOn = recoveryTemplatesEnabled();
+  let remaining = capRemaining;
+
+  const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
+  const [claimRes, publishRes] = await Promise.all([
+    supabase.from('provider_leads').select(COLUMNS)
+      .not('claim_token', 'is', null).is('claimed_at', null).is('opt_out_at', null).is('vivi_paused_at', null)
+      .not('status', 'in', '(opted_out,discarded,lost)')
+      .or('last_inbound_at.not.is.null,claim_opened_at.not.is.null')
+      .limit(200),
+    supabase.from('provider_leads').select(COLUMNS)
+      .not('claimed_at', 'is', null).not('profile_id', 'is', null).is('opt_out_at', null).is('vivi_paused_at', null)
+      .gte('claimed_at', since)
+      .limit(200),
+  ]);
+  if (claimRes.error || publishRes.error) {
+    throw new Error(`No se pudieron leer los leads para recordatorios: ${(claimRes.error || publishRes.error)!.message}`);
+  }
+  const leads = [...(claimRes.data || []), ...(publishRes.data || [])] as Row[];
+  if (!leads.length) return { enabled, results: [] as RecoveryResult[], remaining };
+
+  const ids = leads.map(l => l.id);
+  const serviceIds = leads.map(l => l.claimed_service_id).filter((x): x is string => !!x);
+  const profileIds = leads.map(l => l.profile_id).filter((x): x is string => !!x);
+  const [evRes, svcRes, activeRes] = await Promise.all([
+    supabase.from('lead_outreach_events').select('lead_id, template_name, body, status, created_at')
+      .in('lead_id', ids).eq('direction', 'outbound'),
+    serviceIds.length
+      ? supabase.from('services').select('id, status, images').in('id', serviceIds)
+      : Promise.resolve({ data: [] as { id: string; status: string; images: string[] | null }[] }),
+    profileIds.length
+      ? supabase.from('services').select('provider_id').in('provider_id', profileIds).eq('status', 'active')
+      : Promise.resolve({ data: [] as { provider_id: string }[] }),
+  ]);
+  const events = (evRes.data || []) as OutEvent[];
+  const services = new Map((svcRes.data || []).map(s => [s.id, s]));
+  const active = new Set((activeRes.data || []).map(s => s.provider_id));
+
+  const results: RecoveryResult[] = [];
+  for (const lead of leads) {
+    if (!lead.phone_e164) continue;
+    const svc = lead.claimed_service_id ? services.get(lead.claimed_service_id) : undefined;
+    const ctx = buildRecoveryContext(
+      events.filter(e => e.lead_id === lead.id),
+      svc ? { status: svc.status, hasImages: (svc.images?.length ?? 0) > 0 } : null,
+      !!lead.profile_id && active.has(lead.profile_id),
+    );
+    const d = recoveryDue(lead, ctx, now);
+    if (!d) continue;
+
+    const base = { leadId: lead.id, business: lead.business_name, family: d.family, touch: d.touch, mode: d.mode };
+    if (d.mode === 'template' && !templatesOn) { results.push({ ...base, outcome: 'no_template' }); continue; }
+    if (!enabled) { results.push({ ...base, outcome: 'would_send' }); continue; }
+    if (d.mode === 'template' && remaining <= 0) { results.push({ ...base, outcome: 'cap' }); continue; }
+
+    let res;
+    let body: string;
+    let templateName: string;
+    if (d.mode === 'text') {
+      body = recoveryText(lead, d, {
+        claimUrl: lead.claim_token ? claimUrl(lead.claim_token) : null,
+        panelUrl: `${siteUrl()}/dashboard/proveedor/servicios`,
+      });
+      templateName = RECOVERY_TEXT_EVENT[d.family];
+      res = await sendKapsoText(lead.phone_e164, body);
+    } else {
+      const tpl = recoveryTemplate(lead, d);
+      body = `${tpl.name} ${tpl.params.map(p => `${p.name}=${p.value}`).join(' ')}`;
+      templateName = tpl.name;
+      res = await sendKapsoTemplate(lead.phone_e164, tpl);
+      if (res.ok) remaining--;
+    }
+    await logEvent(supabase, {
+      lead_id: lead.id, direction: 'outbound', template_name: templateName, body,
+      wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
+    });
+    results.push({ ...base, outcome: res.ok ? 'sent' : 'failed', error: res.error ?? undefined });
+  }
+  return { enabled, results, remaining };
+}
