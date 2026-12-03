@@ -45,7 +45,7 @@ const TEMPLATE_GIST: Record<string, string> = {
   claim_link: 'Le mandamos el link para reclamar su perfil.',
   opt_out_ack: 'Confirmamos que no le volveremos a escribir.',
   vivelo_perfil_pendiente: 'Recordatorio: su perfil sigue guardado y le ofrecimos reenviarle el link o ayudarle si se atoro.',
-  vivelo_completa_perfil: 'Recordatorio: ya reclamo su perfil y le falta completar su servicio (fotos o ajustes) para aprobarlo.',
+  vivelo_servicio_incompleto: 'Recordatorio: ya reclamo su perfil y le falta completar su servicio (fotos o ajustes) para aprobarlo.',
 };
 
 export type ViviGate = 'reply' | 'paused' | 'limit';
