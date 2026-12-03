@@ -153,12 +153,14 @@ export function ProspectingFunnel({
               <div key={s.key} className="grid grid-cols-[9.5rem_1fr_4.5rem] items-center gap-3 text-sm">
                 <span className="truncate text-xs text-muted-foreground">{s.label}</span>
                 <div className="h-6 overflow-hidden rounded bg-muted">
-                  <div
-                    className="flex h-full items-center rounded bg-primary/80 px-2 text-xs font-medium text-primary-foreground"
-                    style={{ width: `${Math.max(s.count ? 6 : 0, (s.count / maxCount) * 100)}%` }}
-                  >
-                    {s.count > 0 && s.count}
-                  </div>
+                  {s.count > 0 && (
+                    <div
+                      className="flex h-full items-center rounded bg-primary/80 px-2 text-xs font-medium text-primary-foreground"
+                      style={{ width: `${Math.max(6, (s.count / maxCount) * 100)}%` }}
+                    >
+                      {s.count}
+                    </div>
+                  )}
                 </div>
                 <span className="text-right text-xs text-muted-foreground">{s.stepRate === null ? (s.count === 0 ? '0' : '') : pct(s.stepRate)}</span>
               </div>

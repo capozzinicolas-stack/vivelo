@@ -84,7 +84,10 @@ export async function getOutreachLead(supabase: SupabaseClient, id: string): Pro
   return data;
 }
 
-/** Mensajes de cadencia enviados hoy (UTC), para respetar el tope diario */
+/**
+ * Mensajes de cadencia enviados hoy (UTC), para respetar el tope diario.
+ * El webhook cambia 'sent' a 'delivered' / 'read', asi que cuentan todos menos los fallidos.
+ */
 export async function sentToday(supabase: SupabaseClient, now = new Date()): Promise<number> {
   const dayStart = new Date(now);
   dayStart.setUTCHours(0, 0, 0, 0);
@@ -92,7 +95,7 @@ export async function sentToday(supabase: SupabaseClient, now = new Date()): Pro
     .from('lead_outreach_events')
     .select('id', { count: 'exact', head: true })
     .eq('direction', 'outbound')
-    .eq('status', 'sent')
+    .in('status', ['sent', 'delivered', 'read'])
     .not('step', 'is', null)
     .gte('created_at', dayStart.toISOString());
   return count ?? 0;
@@ -314,9 +317,56 @@ export async function pauseVivi(supabase: SupabaseClient, leadId: string, reason
   await supabase.from('provider_leads').update({ vivi_paused_at: new Date().toISOString(), vivi_pause_reason: reason.slice(0, 300) }).eq('id', leadId);
 }
 
-/** Actualiza el estado de un mensaje saliente (delivered / read / failed) */
-export async function handleStatusEvent(supabase: SupabaseClient, waMessageId: string, status: string, error: string | null) {
+/** Si Meta no entrega un paso de la cadencia, se reintenta en este tiempo */
+export const FAILED_STEP_RETRY_HOURS = 48;
+/** Despues de estos fallos del mismo paso, el lead sale de la cola */
+export const FAILED_STEP_MAX_ATTEMPTS = 3;
+
+/**
+ * Actualiza el estado de un mensaje saliente (delivered / read / failed).
+ * Si un paso de la cadencia falla (p. ej. Meta 131049, limite de mensajes de
+ * marketing por usuario), el lead regresa al paso anterior y se reintenta
+ * en 48 h, para no contarlo como contactado sin que le haya llegado nada.
+ */
+export async function handleStatusEvent(supabase: SupabaseClient, waMessageId: string, status: string, error: string | null, now = new Date()) {
   const update: Record<string, unknown> = { status };
   if (error) update.error = error.slice(0, 500);
-  await supabase.from('lead_outreach_events').update(update).eq('wa_message_id', waMessageId).eq('direction', 'outbound');
+  const { data: events } = await supabase
+    .from('lead_outreach_events')
+    .update(update)
+    .eq('wa_message_id', waMessageId)
+    .eq('direction', 'outbound')
+    .select('lead_id, step');
+
+  const failedStep = status === 'failed' ? (events || []).find(e => e.step) : null;
+  if (!failedStep) return;
+
+  const { data: lead } = await supabase
+    .from('provider_leads')
+    .select('id, status, outreach_step, touch_count, last_inbound_at, opt_out_at')
+    .eq('id', failedStep.lead_id)
+    .maybeSingle();
+  if (!lead || lead.outreach_step !== failedStep.step || lead.last_inbound_at || lead.opt_out_at) return;
+
+  const { count: failures } = await supabase
+    .from('lead_outreach_events')
+    .select('id', { count: 'exact', head: true })
+    .eq('lead_id', lead.id)
+    .eq('step', failedStep.step)
+    .eq('status', 'failed');
+  const revert = revertFailedStep(lead, failedStep.step as number, now, failures ?? 1);
+  await supabase.from('provider_leads').update(revert).eq('id', lead.id).eq('outreach_step', failedStep.step);
+}
+
+/** Cambios para regresar un lead al paso anterior tras un envio fallido. Puro. */
+export function revertFailedStep(lead: { status: string; touch_count: number }, step: number, now: Date, failures = 1) {
+  const giveUp = failures >= FAILED_STEP_MAX_ATTEMPTS;
+  return {
+    outreach_step: step - 1,
+    touch_count: Math.max(0, lead.touch_count - 1),
+    status: step === 1 && lead.status === 'contacted' ? 'qualified' : lead.status,
+    ...(step === 1 ? { last_contacted_at: null } : {}),
+    next_action_at: giveUp ? null : new Date(now.getTime() + FAILED_STEP_RETRY_HOURS * 60 * 60 * 1000).toISOString(),
+    ...(giveUp ? { outreach_approved_at: null } : {}),
+  };
 }
