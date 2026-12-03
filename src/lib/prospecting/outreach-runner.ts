@@ -190,7 +190,8 @@ export async function handleInboundMessage(supabase: SupabaseClient, msg: Inboun
     });
   }
 
-  if (intent === 'interested') {
+  // Solo la primera respuesta del lead genera alerta; lo demas lo ves en el historial
+  if (intent === 'interested' && !lead.last_inbound_at) {
     await alertAdmins(`Respondio un lead: ${lead.business_name}`, [
       `Mensaje: "${msg.text.slice(0, 300)}"`,
       `Telefono: ${phone}`,
@@ -213,15 +214,31 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
   if (!outreachSendEnabled()) return { replied: false, reason: 'send_disabled' };
   await sleep(VIVI_DEBOUNCE_MS);
 
-  const { data: last } = await supabase
-    .from('lead_outreach_events')
-    .select('wa_message_id')
-    .eq('lead_id', leadId)
-    .eq('direction', 'inbound')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (waMessageId && last?.wa_message_id && last.wa_message_id !== waMessageId) return { replied: false, reason: 'newer_message' };
+  const isLatestInbound = async () => {
+    const { data: last } = await supabase
+      .from('lead_outreach_events')
+      .select('wa_message_id, created_at')
+      .eq('lead_id', leadId)
+      .eq('direction', 'inbound')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return { ok: !waMessageId || !last?.wa_message_id || last.wa_message_id === waMessageId, at: last?.created_at as string | undefined };
+  };
+  const latest = await isLatestInbound();
+  if (!latest.ok) return { replied: false, reason: 'newer_message' };
+
+  // Si Vivi ya contesto despues de este mensaje (lo leyo junto con uno anterior), no repetir
+  if (latest.at) {
+    const { count: answered } = await supabase
+      .from('lead_outreach_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('lead_id', leadId)
+      .eq('direction', 'outbound')
+      .in('template_name', ['vivi', 'claim_link'])
+      .gt('created_at', latest.at);
+    if (answered) return { replied: false, reason: 'already_answered' };
+  }
 
   const { data: lead } = await supabase
     .from('provider_leads')
@@ -272,6 +289,9 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
   }
   const text = out.reply ? composeReply(out.reply, out.action, link) : link ? claimLinkReply(lead.business_name, link) : '';
   if (!text) return { replied: false, reason: 'empty' };
+
+  // Llego otro mensaje mientras se redactaba: lo contesta ese turno, con todo el contexto
+  if (!(await isLatestInbound()).ok) return { replied: false, reason: 'newer_message' };
 
   const res = await sendKapsoText(lead.phone_e164, text);
   await logEvent(supabase, {
