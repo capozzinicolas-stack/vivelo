@@ -76,8 +76,8 @@ describe('recoveryDue — completar perfil', () => {
     expect(recoveryDue(claimed(), ctx({ service: { status: 'pending_review', hasImages: false } }), NOW))
       .toMatchObject({ family: 'publish', touch: 1, reason: 'photos' });
   });
-  it('espera un dia despues de reclamar', () => {
-    expect(recoveryDue(claimed({ claimed_at: hoursAgo(5) }), ctx({ service: { status: 'pending_review', hasImages: false } }), NOW)).toBeNull();
+  it('fuera de la ventana espera un dia despues de reclamar', () => {
+    expect(recoveryDue(claimed({ claimed_at: hoursAgo(5), last_inbound_at: hoursAgo(30) }), ctx({ service: { status: 'pending_review', hasImages: false } }), NOW)).toBeNull();
   });
   it('si ya tiene fotos y esta en revision, le toca al equipo, no al proveedor', () => {
     expect(recoveryDue(claimed(), ctx({ service: { status: 'pending_review', hasImages: true } }), NOW)).toBeNull();

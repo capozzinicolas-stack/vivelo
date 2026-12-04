@@ -1,7 +1,8 @@
 /**
  * Recordatorios para leads que se quedaron a medias. Funciones puras.
  *
- *   claim    abrio su link (o se lo mandamos) y no reclamo su perfil
+ *   claim    abrio su link (o se lo mandamos) y no reclamo su perfil; o solo
+ *            contesto su respuesta automatica y nunca le llego el link
  *   publish  reclamo su perfil pero su servicio no esta listo para aprobarse
  *            (sin fotos o con ajustes pedidos por el equipo)
  *
@@ -45,6 +46,27 @@ export const RECOVERY_TEXT_EVENT: Record<RecoveryFamily, string> = {
   publish: 'recovery_publish',
 };
 
+const AUTO_REPLY_PATTERNS = [
+  /gracias por (comunicarte|comunicarse|escribirnos|escribir|contactarnos|tu mensaje|su mensaje)/,
+  /como (podemos|te podemos|le podemos) ayudar/,
+  /responderemos|te responderemos|a la brevedad|en breve te|en breve le|en un momento te/,
+  /bienvenid[oa@]/,
+  /(proporcionanos|compartenos|nos puedes ayudar con) la siguiente informacion/,
+  /fecha (prevista )?(de|para) tu evento|tipo de evento:/,
+  /horario de atencion|fuera de horario/,
+];
+
+/**
+ * ¿Es la respuesta automatica del WhatsApp Business del negocio? (saludo de
+ * bienvenida, "gracias por comunicarte", formulario de fecha/tipo de evento).
+ * Esas no las leyo una persona: el lead sigue sin conocer su link.
+ */
+export function isAutoReply(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const t = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return AUTO_REPLY_PATTERNS.some(r => r.test(t));
+}
+
 /** Familia de un evento saliente, si es un recordatorio */
 export function recoveryFamilyOf(templateName: string | null): RecoveryFamily | null {
   if (!templateName) return null;
@@ -80,6 +102,8 @@ export interface RecoveryContext {
   lastOutboundAt: string | null;
   /** Ultima vez que le mandamos el link de reclamo */
   linkSentAt: string | null;
+  /** Todo lo que escribio el lead fue respuesta automatica de su negocio */
+  onlyAutoReplies?: boolean;
   /** Servicio del proveedor despues de reclamar; null si no aplica */
   service: { status: string; hasImages: boolean } | null;
   /** El proveedor ya tiene algun servicio activo */
@@ -95,6 +119,8 @@ export interface RecoveryDecision {
   mode: RecoveryMode;
   /** Solo en "claim": abrio el link o solo se lo mandamos */
   opened?: boolean;
+  /** Solo en "claim": nunca le mandamos el link (solo contesto su bot) */
+  firstLink?: boolean;
   /** Solo en "publish": que le falta */
   reason?: PublishReason;
 }
@@ -137,7 +163,9 @@ export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date)
     const done = ctx.touches.filter(x => x.family === 'publish');
     if (done.length >= RECOVERY_MAX_TOUCHES) return null;
     if (done.length === 0) {
-      if (t - ms(lead.claimed_at) < PUBLISH_FIRST_DELAY_HOURS * HOUR_MS) return null;
+      // Con la ventana abierta conviene no esperar al dia siguiente (texto gratis)
+      const firstDelay = mode === 'text' ? RECOVERY_FIRST_DELAY_HOURS : PUBLISH_FIRST_DELAY_HOURS;
+      if (t - ms(lead.claimed_at) < firstDelay * HOUR_MS) return null;
     } else if (t - ms(done[done.length - 1].at) < RECOVERY_SECOND_DELAY_DAYS * 24 * HOUR_MS) {
       return null;
     }
@@ -149,7 +177,9 @@ export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date)
   const contacted = !!lead.last_contacted_at || !!lead.last_inbound_at;
   if (!contacted || !lead.claim_token) return null;
   const opened = !!lead.claim_opened_at;
-  if (!opened && !ctx.linkSentAt) return null;
+  // Solo contesto su bot: Vivi le explico pero nunca le mando el link
+  const firstLink = !opened && !ctx.linkSentAt;
+  if (firstLink && !(lead.last_inbound_at && ctx.onlyAutoReplies)) return null;
   // Sin respuesta y con la cadencia aun corriendo: la cadencia se encarga
   if (!lead.last_inbound_at && lead.outreach_step < 3) return null;
 
@@ -161,7 +191,9 @@ export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date)
   } else if (t - ms(done[done.length - 1].at) < RECOVERY_SECOND_DELAY_DAYS * 24 * HOUR_MS) {
     return null;
   }
-  return { family: 'claim', touch: done.length + 1, mode, opened };
+  return firstLink
+    ? { family: 'claim', touch: done.length + 1, mode, opened, firstLink: true }
+    : { family: 'claim', touch: done.length + 1, mode, opened };
 }
 
 /** Nombre corto y natural del negocio para el saludo */
@@ -181,6 +213,9 @@ export function recoveryText(
   const n = negocio(lead);
   if (d.family === 'claim') {
     const link = links.claimUrl ? `\n\n${links.claimUrl}` : '';
+    if (d.touch === 1 && d.firstLink) {
+      return `¡Hola! 😊 Como te contaba, ya armamos un perfil gratis para ${n} en Vivelo con la info pública de tu negocio. Aquí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
+    }
     if (d.touch === 1 && d.opened) {
       return `¡Hola de nuevo! 😊 ¿Pudiste revisar el perfil que armamos para ${n}? Si algo no te convenció o te atoraste en algún paso, cuéntame y lo resolvemos juntos. Publicarlo toma un par de minutos:${link}`;
     }

@@ -7,6 +7,7 @@ import { ensureClaimToken, claimUrl } from './claims';
 import { RECOVERY_TEMPLATES } from './recovery';
 import {
   OUTREACH_STEPS, buildTemplateMessage, dueStep, shouldMarkLost, afterSendUpdate, classifyReply,
+  isPermanentSendError, MAX_PERMANENT_FAILURES,
   nextJanuary, claimLinkReply, OPT_OUT_REPLY, outreachSendEnabled, outreachTemplateSet, outreachDailyCap,
   type OutreachLead, type TemplateMessage,
 } from './outreach';
@@ -67,6 +68,25 @@ export async function sendOutreachStep(supabase: SupabaseClient, lead: LeadRow, 
   });
 
   if (!res.ok) {
+    // Numero sin WhatsApp: tras 2 fallos permanentes se deja de intentar
+    if (isPermanentSendError(res.error)) {
+      const { data: prev } = await supabase.from('lead_outreach_events').select('error')
+        .eq('lead_id', lead.id).eq('direction', 'outbound').eq('status', 'failed');
+      const permanent = (prev || []).filter(e => isPermanentSendError(e.error)).length;
+      if (permanent >= MAX_PERMANENT_FAILURES) {
+        const { data: cur } = await supabase.from('provider_leads').select('notes').eq('id', lead.id).maybeSingle();
+        const note = `No recibe WhatsApp (${String(res.error).slice(0, 6)}); contactar por otro medio`;
+        await supabase.from('provider_leads').update({
+          outreach_step: lead.outreach_step,
+          status: 'discarded',
+          touch_count: lead.touch_count,
+          last_contacted_at: lead.last_contacted_at,
+          next_action_at: null,
+          notes: cur?.notes ? `${cur.notes}\n${note}` : note,
+        }).eq('id', lead.id);
+        return { ...base, template: tpl.name, outcome: 'failed', error: res.error ?? undefined };
+      }
+    }
     // Revertir para reintentar manana
     await supabase.from('provider_leads').update({
       outreach_step: lead.outreach_step,

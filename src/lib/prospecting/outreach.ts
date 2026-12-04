@@ -120,6 +120,17 @@ export function dueStep(lead: OutreachLead, now: Date): number | null {
   return lead.outreach_step + 1;
 }
 
+/**
+ * Errores de Meta que no se arreglan reintentando: el numero no recibe
+ * WhatsApp (131026) o Meta no le entrega plantillas de marketing (130472).
+ */
+export function isPermanentSendError(error: string | null | undefined): boolean {
+  return /^(131026|130472)\b/.test(String(error ?? '').trim());
+}
+
+/** Fallos permanentes tras los cuales dejamos de intentar ese numero */
+export const MAX_PERMANENT_FAILURES = 2;
+
 /** Ya se mando el cierre hace >= 7 dias y nunca respondio */
 export function shouldMarkLost(lead: OutreachLead, now: Date): boolean {
   return lead.status === 'contacted'
@@ -147,7 +158,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 
 /** Clasifica la respuesta del lead (texto libre o boton de respuesta rapida) */
 export function classifyReply(text: string): ReplyIntent {
-  const t = norm(text).replace(/[.!¡¿?]+$/g, '').trim();
+  const t = norm(text).replace(/[.!¡¿?]+$/g, '').replace(/\s*,\s*/g, ' ').replace(/\s+/g, ' ').trim();
   if (/^(baja|stop|alto|cancelar|unsubscribe)\b/.test(t) || /\bdar(me)? de baja\b/.test(t) || /no me (vuelvan a )?(escriban|manden)/.test(t)) {
     return 'opt_out';
   }
