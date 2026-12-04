@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateService, touchMessage, touchTemplate, pendingSummary, touchWindowOpen, MAX_TIPS, type FeedbackService } from '@/lib/prospecting/service-feedback';
+import { evaluateService, touchMessage, touchTemplate, pendingSummary, formatEventDate, formatTime, touchWindowOpen, MAX_TIPS, type FeedbackService } from '@/lib/prospecting/service-feedback';
 
 const complete: FeedbackService = {
   title: 'DJ para fiestas - EVO DJ',
@@ -115,5 +115,47 @@ describe('touchTemplate', () => {
   });
   it('pendingSummary de un servicio completo', () => {
     expect(pendingSummary(complete)).toBe('ninguno, tu servicio se ve completo');
+  });
+});
+
+const bookingsUrl = 'https://solovivelo.com/dashboard/proveedor/reservas';
+const booking = { serviceTitle: 'DJ para fiestas', eventDate: '2026-12-12', startTime: '18:30:00', clientName: 'Laura Pérez', address: 'Av. Reforma 10, CDMX', reason: null };
+
+describe('fechas', () => {
+  it('formatea fecha y hora', () => {
+    expect(formatEventDate('2026-12-12')).toBe('sábado 12 de diciembre');
+    expect(formatTime('18:30:00')).toBe('18:30');
+    expect(formatEventDate(null)).toBe('la fecha de tu evento');
+  });
+});
+
+describe('avisos de reservas', () => {
+  const base = { providerName: 'Ana Ruiz', businessName: null, panelUrl, bookingsUrl };
+  it('reserva nueva: cliente por nombre de pila, fecha, hora y plazo de 48 h', () => {
+    const t = touchMessage({ ...base, kind: 'booking_new', booking });
+    expect(t).toContain('¡Tienes una reserva nueva, Ana! 🎉 Laura reservó "DJ para fiestas" para el sábado 12 de diciembre a las 18:30.');
+    expect(t).toContain('48 h');
+    expect(t).toContain(bookingsUrl);
+    expect(t).not.toContain('Pérez');
+  });
+  it('recordatorio pide el codigo al cliente y nunca lo incluye', () => {
+    const t = touchMessage({ ...base, kind: 'event_reminder', booking });
+    expect(t).toContain('en Av. Reforma 10, CDMX');
+    expect(t).toContain('pídele al cliente su código de inicio');
+    const today = touchMessage({ ...base, kind: 'event_today', booking });
+    expect(today).toMatch(/^¡Hoy es tu evento, Ana!/);
+  });
+  it('rechazada incluye el motivo', () => {
+    const t = touchMessage({ ...base, kind: 'booking_rejected', booking: { ...booking, reason: 'Tiempo de aceptacion vencido (48h)' } });
+    expect(t).toContain('Motivo: Tiempo de aceptacion vencido (48h)');
+  });
+  it('plantillas de reservas', () => {
+    expect(touchTemplate({ ...base, kind: 'booking_new', booking })).toEqual({
+      name: 'vivelo_proveedor_reserva_nueva', language: 'es_MX',
+      params: [{ name: 'nombre', value: 'Ana' }, { name: 'servicio', value: 'DJ para fiestas' }, { name: 'fecha', value: 'sábado 12 de diciembre' }],
+    });
+    expect(touchTemplate({ ...base, kind: 'event_today', booking })?.params.find(p => p.name === 'hora')?.value).toBe('18:30');
+    expect(touchTemplate({ ...base, kind: 'no_service' })?.name).toBe('vivelo_proveedor_recordatorio_servicio');
+    expect(touchTemplate({ ...base, kind: 'admin_comment' })).toBeNull();
   });
 });

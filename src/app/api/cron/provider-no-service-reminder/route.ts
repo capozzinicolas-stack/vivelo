@@ -12,6 +12,8 @@ export async function GET(request: Request) {
 
   // Providers registered >= 3 days ago
   const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  // Solo registros recientes: no escribirle de golpe a cuentas de hace meses
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
   // Find providers registered more than 3 days ago
   const { data: providers, error: provError } = await supabase
@@ -19,6 +21,7 @@ export async function GET(request: Request) {
     .select('id, full_name, phone, created_at')
     .eq('role', 'provider')
     .lte('created_at', threeDaysAgo)
+    .gte('created_at', thirtyDaysAgo)
     .not('phone', 'is', null);
 
   if (provError) {

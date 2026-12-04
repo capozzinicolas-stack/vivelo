@@ -5,7 +5,7 @@ import { outreachSendEnabled } from './outreach';
 import { toMexicoE164 } from './normalize';
 import {
   touchMessage, touchTemplate, touchWindowOpen, providerTemplatesEnabled,
-  TOUCH_EVENT, TOUCH_REPEAT_HOURS, SERVICE_KINDS, type TouchKind,
+  TOUCH_EVENT, TOUCH_REPEAT_HOURS, SERVICE_KINDS, BOOKING_KINDS, type TouchKind, type BookingInfo,
 } from './service-feedback';
 
 interface ProviderLead {
@@ -75,6 +75,32 @@ export interface TouchArgs {
   serviceId?: string | null;
   notes?: string | null;
   rating?: number | null;
+  /** Para tipos de reserva */
+  bookingId?: string | null;
+  /** Direccion del evento (el recordatorio la trae ya armada) */
+  address?: string | null;
+  commentCategory?: string | null;
+  commentServiceTitle?: string | null;
+}
+
+async function loadBooking(supabase: SupabaseClient, bookingId: string, profileId: string, address?: string | null): Promise<BookingInfo | null> {
+  const { data } = await supabase
+    .from('bookings')
+    .select('provider_id, event_date, start_time, provider_rejection_reason, service:services(title), client:profiles!bookings_client_id_fkey(full_name)')
+    .eq('id', bookingId)
+    .maybeSingle();
+  if (!data || data.provider_id !== profileId) return null;
+  const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? v[0] ?? null : v);
+  const service = one(data.service as { title: string } | { title: string }[] | null);
+  const client = one(data.client as { full_name: string | null } | { full_name: string | null }[] | null);
+  return {
+    serviceTitle: service?.title || 'tu servicio',
+    eventDate: data.event_date ?? null,
+    startTime: data.start_time ?? null,
+    clientName: client?.full_name ?? null,
+    address: address ?? null,
+    reason: data.provider_rejection_reason ?? null,
+  };
 }
 
 /**
@@ -91,6 +117,8 @@ export async function sendProviderTouch(
     if (!outreachSendEnabled()) return { sent: false, reason: 'send_disabled' };
     const needsService = SERVICE_KINDS.includes(args.kind);
     if (needsService && !args.serviceId) return { sent: false, reason: 'missing_service' };
+    const needsBooking = BOOKING_KINDS.includes(args.kind);
+    if (needsBooking && !args.bookingId) return { sent: false, reason: 'missing_booking' };
 
     // Al reclamar, el lead ya esta ligado; en los demas casos puede ser autorregistro
     const lead = await ensureProviderLead(supabase, args.profileId);
@@ -110,6 +138,8 @@ export async function sendProviderTouch(
         .eq('lead_id', lead.id).eq('template_name', TOUCH_EVENT[args.kind]).neq('status', 'failed'),
     ]);
     if (needsService && (!service || service.provider_id !== args.profileId)) return { sent: false, reason: 'service_not_found' };
+    const booking = needsBooking ? await loadBooking(supabase, args.bookingId!, args.profileId, args.address) : null;
+    if (needsBooking && !booking) return { sent: false, reason: 'booking_not_found' };
 
     // No repetir: por servicio (marca = titulo entre comillas) o por proveedor
     const repeat = TOUCH_REPEAT_HOURS[args.kind];
@@ -131,6 +161,10 @@ export async function sendProviderTouch(
       notes: args.notes ?? null,
       rating: args.rating ?? null,
       paymentsReady: profile?.banking_status === 'verified',
+      bookingsUrl: `${base}/dashboard/proveedor/reservas`,
+      booking,
+      commentCategory: args.commentCategory ?? null,
+      commentServiceTitle: args.commentServiceTitle ?? null,
     };
 
     // Ventana abierta → texto libre

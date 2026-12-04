@@ -13,6 +13,11 @@ import type { TemplateMessage } from './outreach';
  *   banking_verified / banking_rejected   datos bancarios del perfil
  *   fiscal_approved / fiscal_rejected     datos fiscales
  *   new_review         se aprobo una resena nueva de su servicio
+ *   booking_*          reservas: nueva (48 h para aceptar), aceptada, rechazada o
+ *                      vencida, cancelada, completada
+ *   event_reminder     un dia antes del evento; event_today: el dia del evento
+ *   no_service         lleva dias registrado sin ningun servicio
+ *   admin_comment      el equipo le dejo un comentario (solo texto, sin plantilla)
  *
  * Funciones puras. La evaluacion es una lista fija de revisiones (no IA) para
  * que nunca invente nada sobre el servicio.
@@ -21,7 +26,9 @@ import type { TemplateMessage } from './outreach';
 export type TouchKind =
   | 'claimed' | 'created' | 'resubmitted' | 'approved' | 'needs_revision'
   | 'banking_verified' | 'banking_rejected' | 'fiscal_approved' | 'fiscal_rejected'
-  | 'new_review';
+  | 'new_review'
+  | 'booking_new' | 'booking_accepted' | 'booking_rejected' | 'booking_cancelled' | 'booking_completed'
+  | 'event_reminder' | 'event_today' | 'no_service' | 'admin_comment';
 
 /** template_name con el que se guarda cada mensaje en lead_outreach_events */
 export const TOUCH_EVENT: Record<TouchKind, string> = {
@@ -35,7 +42,22 @@ export const TOUCH_EVENT: Record<TouchKind, string> = {
   fiscal_approved: 'touch_fiscal_approved',
   fiscal_rejected: 'touch_fiscal_rejected',
   new_review: 'touch_new_review',
+  booking_new: 'touch_booking_new',
+  booking_accepted: 'touch_booking_accepted',
+  booking_rejected: 'touch_booking_rejected',
+  booking_cancelled: 'touch_booking_cancelled',
+  booking_completed: 'touch_booking_completed',
+  event_reminder: 'touch_event_reminder',
+  event_today: 'touch_event_today',
+  no_service: 'touch_no_service',
+  admin_comment: 'touch_admin_comment',
 };
+
+/** Tipos de reserva: necesitan bookingId (los datos se leen de la reserva) */
+export const BOOKING_KINDS: TouchKind[] = [
+  'booking_new', 'booking_accepted', 'booking_rejected', 'booking_cancelled', 'booking_completed',
+  'event_reminder', 'event_today',
+];
 
 /** Tipos que hablan de un servicio concreto (necesitan serviceId) */
 export const SERVICE_KINDS: TouchKind[] = ['claimed', 'created', 'resubmitted', 'approved', 'needs_revision', 'new_review'];
@@ -47,7 +69,11 @@ export const SERVICE_KINDS: TouchKind[] = ['claimed', 'created', 'resubmitted', 
 export const TOUCH_REPEAT_HOURS: Record<TouchKind, number | null> = {
   claimed: null, created: null, approved: null, banking_verified: null, fiscal_approved: null,
   resubmitted: 6, needs_revision: 6, banking_rejected: 6, fiscal_rejected: 6,
-  new_review: 0,
+  new_review: 0, admin_comment: 0,
+  // Reservas: cada cambio de estado ocurre una vez y los crons ya no repiten
+  booking_new: 0, booking_accepted: 0, booking_rejected: 0, booking_cancelled: 0, booking_completed: 0,
+  event_reminder: 0, event_today: 0,
+  no_service: null,
 };
 
 export function providerTemplatesEnabled(): boolean {
@@ -134,6 +160,41 @@ export interface TouchInput {
   rating?: number | null;
   /** El proveedor ya tiene datos bancarios verificados */
   paymentsReady?: boolean;
+  /** Pagina de reservas del proveedor */
+  bookingsUrl?: string;
+  /** Datos de la reserva (tipos de BOOKING_KINDS) */
+  booking?: BookingInfo | null;
+  /** Comentario del equipo: categoria y servicio */
+  commentCategory?: string | null;
+  commentServiceTitle?: string | null;
+}
+
+export interface BookingInfo {
+  serviceTitle: string;
+  /** YYYY-MM-DD */
+  eventDate: string | null;
+  /** HH:MM o HH:MM:SS */
+  startTime: string | null;
+  clientName: string | null;
+  address?: string | null;
+  reason?: string | null;
+}
+
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+/** 2026-12-12 → "sábado 12 de diciembre" */
+export function formatEventDate(ymd: string | null | undefined): string {
+  const m = ymd?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return ymd?.trim() || 'la fecha de tu evento';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} de ${MONTHS[d.getUTCMonth()]}`;
+}
+
+/** 18:30:00 → "18:30" */
+export function formatTime(t: string | null | undefined): string {
+  const m = t?.match(/^(\d{1,2}):(\d{2})/);
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
 }
 
 /** Mensaje final, en tono de Vivi: cercano, agradecido y con pasos claros. */
@@ -143,7 +204,36 @@ export function touchMessage(t: TouchInput): string {
   const payments = t.paymentsUrl || t.panelUrl;
   const notes = t.notes?.trim();
 
+  const bookings = t.bookingsUrl || t.panelUrl;
+  if (t.booking) {
+    const b = t.booking;
+    const svc = `"${b.serviceTitle.trim()}"`;
+    const date = formatEventDate(b.eventDate);
+    const time = formatTime(b.startTime);
+    const client = bareFirstName(b.clientName);
+    switch (t.kind) {
+      case 'booking_new':
+        return `¡Tienes una reserva nueva${hi}! 🎉 ${client ? `${client} reservó` : 'Reservaron'} ${svc} para el ${date}${time ? ` a las ${time}` : ''}.\n\nTienes 48 h para aceptarla o rechazarla; si no respondes, se cancela sola y no se le cobra al cliente.\n${bookings}`;
+      case 'booking_accepted':
+        return `¡Listo${hi}! Confirmaste la reserva de ${svc} para el ${date}. Te mando un recordatorio un día antes 🙌`;
+      case 'booking_rejected':
+        return `Hola${name ? ` ${name}` : ''}, la reserva de ${svc} del ${date} quedó rechazada${b.reason?.trim() ? `. Motivo: ${b.reason.trim()}` : ''}. Al cliente no se le cobra nada.\n\nPuedes ver el detalle aquí:\n${bookings}`;
+      case 'booking_cancelled':
+        return `Hola${name ? ` ${name}` : ''}, se canceló la reserva de ${svc} del ${date}. Puedes ver el detalle en tu panel:\n${bookings}`;
+      case 'booking_completed':
+        return `¡Servicio completado${hi}! ${svc} del ${date} quedó cerrado. Gracias por tu trabajo 🙌 Puedes ver el detalle en tu panel:\n${bookings}`;
+      case 'event_reminder':
+        return `Hola${name ? ` ${name}` : ''}, te recuerdo tu evento de mañana: ${svc}, ${date}${time ? ` a las ${time}` : ''}${b.address?.trim() ? ` en ${b.address.trim()}` : ''}.\n\nAl llegar, pídele al cliente su código de inicio e ingrésalo en tu panel para arrancar el servicio:\n${bookings}`;
+      case 'event_today':
+        return `¡Hoy es tu evento${hi}! ${svc}${time ? ` a las ${time}` : ''}. Al llegar, pídele al cliente su código de inicio de 6 dígitos e ingrésalo en tu panel:\n${bookings}`;
+    }
+  }
+
   switch (t.kind) {
+    case 'no_service':
+      return `Hola${name ? ` ${name}` : ''}, ya eres parte de Vivelo pero aún no tienes servicios publicados, así que los clientes todavía no te ven. ¿Te ayudo a subir el primero? Toma unos minutos:\n${t.panelUrl}/nuevo`;
+    case 'admin_comment':
+      return `Hola${name ? ` ${name}` : ''}, el equipo de Vivelo te dejó un comentario${t.commentCategory ? ` (${t.commentCategory})` : ''}${t.commentServiceTitle ? ` sobre "${t.commentServiceTitle.trim()}"` : ''}. Lo puedes leer aquí:\n${t.panelUrl}`;
     case 'banking_verified':
       return `¡Listo${hi}! Validamos tus datos bancarios. Tu cuenta ya puede recibir los pagos de tus reservas 🙌`;
     case 'fiscal_approved':
@@ -235,6 +325,30 @@ export function touchTemplate(t: TouchInput): TemplateMessage | null {
       return tpl('vivelo_datos_rechazados', { nombre, datos: 'datos fiscales', motivo: oneLine(t.notes || 'revisa que estén completos') });
     case 'new_review':
       return t.service ? tpl('vivelo_nueva_resena', { nombre, servicio, estrellas: String(t.rating ?? '') || '5' }) : null;
+    case 'no_service':
+      // Plantilla ya aprobada (MARKETING, idioma "es")
+      return { name: 'vivelo_proveedor_recordatorio_servicio', language: 'es', params: [{ name: 'nombre', value: nombre }] };
+  }
+
+  const b = t.booking;
+  if (!b) return null;
+  const bServicio = b.serviceTitle.trim().slice(0, 60);
+  const fecha = formatEventDate(b.eventDate);
+  switch (t.kind) {
+    case 'booking_new':
+      return tpl('vivelo_proveedor_reserva_nueva', { nombre, servicio: bServicio, fecha });
+    case 'booking_accepted':
+      return tpl('vivelo_proveedor_reserva_aceptada', { nombre, servicio: bServicio, fecha });
+    case 'booking_rejected':
+      return tpl('vivelo_proveedor_reserva_rechazada', { nombre, servicio: bServicio, fecha, motivo: oneLine(b.reason || 'sin motivo registrado') });
+    case 'booking_cancelled':
+      return tpl('vivelo_proveedor_reserva_cancelada', { nombre, servicio: bServicio, fecha });
+    case 'booking_completed':
+      return tpl('vivelo_proveedor_servicio_completado', { nombre, servicio: bServicio, fecha });
+    case 'event_reminder':
+      return tpl('vivelo_evento_proveedor_manana', { nombre, servicio: bServicio, fecha, hora: formatTime(b.startTime) || 'la hora acordada' });
+    case 'event_today':
+      return tpl('vivelo_evento_proveedor_hoy', { nombre, servicio: bServicio, hora: formatTime(b.startTime) || 'la hora acordada' });
     default:
       return null;
   }
@@ -247,4 +361,12 @@ export const TOUCH_TEMPLATE_GIST: Record<string, string> = {
   vivelo_datos_validados: 'Plantilla: validamos sus datos (bancarios o fiscales).',
   vivelo_datos_rechazados: 'Plantilla: no pudimos validar sus datos (bancarios o fiscales) y por que.',
   vivelo_nueva_resena: 'Plantilla: su servicio recibio una resena nueva.',
+  vivelo_proveedor_recordatorio_servicio: 'Plantilla: aun no tiene servicios publicados; le ofrecimos ayuda para subir el primero.',
+  vivelo_proveedor_reserva_nueva: 'Plantilla: tiene una reserva nueva y 48 h para aceptarla.',
+  vivelo_proveedor_reserva_aceptada: 'Plantilla: confirmo una reserva.',
+  vivelo_proveedor_reserva_rechazada: 'Plantilla: una reserva quedo rechazada y por que.',
+  vivelo_proveedor_reserva_cancelada: 'Plantilla: se cancelo una reserva.',
+  vivelo_proveedor_servicio_completado: 'Plantilla: una reserva quedo completada.',
+  vivelo_evento_proveedor_manana: 'Plantilla: recordatorio de su evento de manana.',
+  vivelo_evento_proveedor_hoy: 'Plantilla: hoy es su evento.',
 };

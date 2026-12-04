@@ -426,6 +426,8 @@ El codigo existe pero **no se esta usando en produccion**. No desarrollar ni exp
 - **Estado**: Funciona en produccion, no hay planes de cambio
 
 ### WhatsApp via Mirlo — Fase 2 (Event-Driven)
+> **Dic-2026: Mirlo no entrega desde jul-2026.** Todos los avisos al **proveedor** (servicios, datos bancarios/fiscales, resenas, reservas, recordatorios, comentarios) salen por el numero de Kapso via `sendProviderTouch()` (`src/lib/prospecting/touchpoints-runner.ts`): texto si la ventana de 24 h esta abierta, plantilla UTILITY si no (`OUTREACH_PROVIDER_TEMPLATES=true`). Las funciones `waProvider*` de `whatsapp.ts` delegan a Kapso o no hacen nada si la ruta ya avisa. El codigo de inicio NO se manda al proveedor (lo da el cliente). Los avisos al **cliente** siguen en Mirlo.
+
 - **Arquitectura**: Vivelo dispara eventos a Mirlo (`send-template`), Mirlo gestiona templates/flows/broadcasts. Vivelo solo logea y expone APIs read-only
 - **API**: `https://api.mirlo.com/v1`, auth via header `X-API-Key`
 - **Env vars**: `MIRLO_API_KEY`, `MIRLO_ORGANIZATION_ID`, `MIRLO_ORGANIZATION_ADDRESS`, `MIRLO_WEBHOOK_SECRET` (para APIs de Mirlo)

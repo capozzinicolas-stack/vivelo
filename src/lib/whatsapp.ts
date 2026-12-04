@@ -11,6 +11,7 @@ import {
   getTemplateIdByName,
   type MirloTemplateComponent,
 } from '@/lib/mirlo';
+import type { TouchArgs } from '@/lib/prospecting/touchpoints-runner';
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -179,6 +180,20 @@ export async function sendWhatsAppEvent(params: {
   }
 }
 
+// ─── Avisos al proveedor por Kapso ───────────────────────────
+
+/**
+ * Los avisos al proveedor salen por el numero de Kapso (texto si su ventana de
+ * 24 h esta abierta, plantilla si no). Mirlo dejo de entregar en jul-2026.
+ */
+function kapsoProviderTouch(args: TouchArgs): void {
+  keepAlive((async () => {
+    const { sendProviderTouch } = await import('@/lib/prospecting/touchpoints-runner');
+    const r = await sendProviderTouch(createAdminSupabaseClient(), args);
+    console.log('[Touchpoint]', args.kind, args.bookingId ?? args.profileId, r.reason);
+  })().catch(err => console.error('[Touchpoint]', args.kind, err)));
+}
+
 // ─── Convenience functions (non-blocking, fire-and-forget) ────
 
 // Provider events
@@ -209,19 +224,8 @@ export function waProviderServiceApproved(data: {
   serviceTitle: string;
   serviceId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_service_approved',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      link: 'https://solovivelo.com/dashboard/proveedor/servicios',
-    },
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_service_approved error:', err)));
+  // El aviso de aprobado va por Kapso desde la ruta que cambia el estado; no duplicar por Mirlo.
+  void data;
 }
 
 export function waProviderServiceRejected(data: {
@@ -256,20 +260,8 @@ export function waProviderServiceNeedsRevision(data: {
   serviceId: string;
   notes: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_service_needs_revision',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      notas: data.notes,
-      link: 'https://solovivelo.com/dashboard/proveedor/servicios',
-    },
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_service_needs_revision error:', err)));
+  // El aviso de ajustes va por Kapso desde la ruta que cambia el estado; no duplicar por Mirlo.
+  void data;
 }
 
 export function waProviderNewBooking(data: {
@@ -282,22 +274,8 @@ export function waProviderNewBooking(data: {
   eventDate: string;
   bookingId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_new_booking',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      cliente: data.clientName,
-      fecha: data.eventDate,
-      link: 'https://solovivelo.com/dashboard/proveedor/reservas',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_new_booking error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'booking_new', bookingId: data.bookingId });
 }
 
 export function waProviderBookingCancelled(data: {
@@ -310,21 +288,8 @@ export function waProviderBookingCancelled(data: {
   eventDate: string;
   bookingId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_booking_cancelled',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      cliente: data.clientName,
-      fecha: data.eventDate,
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_cancelled error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'booking_cancelled', bookingId: data.bookingId });
 }
 
 export function waProviderEventReminder(data: {
@@ -338,22 +303,8 @@ export function waProviderEventReminder(data: {
   address: string;
   bookingId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_event_reminder',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      fecha: data.eventDate,
-      hora: data.startTime,
-      direccion: data.address || 'Ver detalles en tu panel',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_event_reminder error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'event_reminder', bookingId: data.bookingId, address: data.address || null });
 }
 
 export function waProviderStartCode(data: {
@@ -365,20 +316,8 @@ export function waProviderStartCode(data: {
   startCode: string;
   bookingId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_start_code',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      codigo: data.startCode,
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_start_code error:', err)));
+  // Va por Kapso (Mirlo no entrega). El proveedor ingresa el codigo que le da el cliente: no se lo mandamos a el.
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'event_today', bookingId: data.bookingId });
 }
 
 export function waProviderBookingCompleted(data: {
@@ -390,20 +329,8 @@ export function waProviderBookingCompleted(data: {
   clientName: string;
   bookingId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_booking_completed',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      cliente: data.clientName,
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_completed error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'booking_completed', bookingId: data.bookingId });
 }
 
 export function waProviderNewReview(data: {
@@ -414,20 +341,8 @@ export function waProviderNewReview(data: {
   serviceId: string;
   rating: number;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_new_review',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      rating: String(data.rating),
-      link: 'https://solovivelo.com/dashboard/proveedor/servicios',
-    },
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_new_review error:', err)));
+  // El aviso de resena nueva va por Kapso desde la ruta que cambia el estado; no duplicar por Mirlo.
+  void data;
 }
 
 export function waProviderFiscalApproved(data: {
@@ -435,16 +350,8 @@ export function waProviderFiscalApproved(data: {
   providerPhone: string | null;
   providerName: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_fiscal_approved',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-    },
-  }).catch(err => console.error('[WhatsApp] provider_fiscal_approved error:', err)));
+  // El aviso de datos fiscales va por Kapso desde la ruta que cambia el estado; no duplicar por Mirlo.
+  void data;
 }
 
 export function waProviderFiscalRejected(data: {
@@ -453,17 +360,8 @@ export function waProviderFiscalRejected(data: {
   providerName: string;
   reason: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_fiscal_rejected',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      motivo: data.reason,
-    },
-  }).catch(err => console.error('[WhatsApp] provider_fiscal_rejected error:', err)));
+  // El aviso de datos fiscales va por Kapso desde la ruta que cambia el estado; no duplicar por Mirlo.
+  void data;
 }
 
 export function waProviderBankingApproved(data: {
@@ -471,16 +369,8 @@ export function waProviderBankingApproved(data: {
   providerPhone: string | null;
   providerName: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_banking_approved',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-    },
-  }).catch(err => console.error('[WhatsApp] provider_banking_approved error:', err)));
+  // El aviso de datos bancarios va por Kapso desde la ruta que cambia el estado; no duplicar por Mirlo.
+  void data;
 }
 
 export function waProviderBankingRejected(data: {
@@ -489,17 +379,8 @@ export function waProviderBankingRejected(data: {
   providerName: string;
   reason: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_banking_rejected',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      motivo: data.reason,
-    },
-  }).catch(err => console.error('[WhatsApp] provider_banking_rejected error:', err)));
+  // El aviso de datos bancarios va por Kapso desde la ruta que cambia el estado; no duplicar por Mirlo.
+  void data;
 }
 
 export function waProviderAdminComment(data: {
@@ -510,20 +391,8 @@ export function waProviderAdminComment(data: {
   serviceId: string;
   category: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_admin_comment',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      categoria: data.category,
-      link: 'https://solovivelo.com/dashboard/proveedor/servicios',
-    },
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_admin_comment error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'admin_comment', commentCategory: data.category, commentServiceTitle: data.serviceTitle });
 }
 
 export function waProviderBookingRejected(data: {
@@ -535,20 +404,8 @@ export function waProviderBookingRejected(data: {
   clientName: string;
   bookingId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_booking_rejected',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      cliente: data.clientName,
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_rejected error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'booking_rejected', bookingId: data.bookingId });
 }
 
 // Client events
@@ -790,22 +647,8 @@ export function waProviderBookingAccepted(data: {
   eventDate: string;
   bookingId: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_booking_accepted',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      servicio: data.serviceTitle,
-      cliente: data.clientName,
-      fecha: data.eventDate,
-      link: 'https://solovivelo.com/dashboard/proveedor/reservas',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] provider_booking_accepted error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'booking_accepted', bookingId: data.bookingId });
 }
 
 // Provider onboarding nudge
@@ -815,17 +658,8 @@ export function waProviderNoServiceReminder(data: {
   providerPhone: string | null;
   providerName: string;
 }) {
-  if (!data.providerPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'provider_no_service_reminder',
-    recipientId: data.providerId,
-    recipientPhone: data.providerPhone,
-    recipientName: data.providerName,
-    variables: {
-      nombre: data.providerName,
-      link: 'https://solovivelo.com/dashboard/proveedor/servicios/nuevo',
-    },
-  }).catch(err => console.error('[WhatsApp] provider_no_service_reminder error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoProviderTouch({ profileId: data.providerId, kind: 'no_service' });
 }
 
 // Admin events
