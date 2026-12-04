@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { freeSlots, offerSlots, pickValidSlot, slotLabel } from '@/lib/vivi-agenda/slots';
 import { makeAgendaState, verifyAgendaState } from '@/lib/vivi-agenda/state';
-import { meetingConfirmation, slotTakenText } from '@/lib/vivi-agenda/agenda';
+import { meetingConfirmation, slotTakenText, normalizeEmail } from '@/lib/vivi-agenda/agenda';
 import { agendaContext } from '@/lib/prospecting/vivi';
 
 // Viernes 4 dic 2026, 15:00 CDMX (21:00 UTC)
@@ -67,5 +67,20 @@ describe('textos', () => {
     expect(agendaContext(null)).toContain('no disponible');
     expect(agendaContext({ offer: [slot], meeting: null, busy: [] })).toContain('lunes 7 de diciembre, 11:00 → meeting_start: 2026-12-07T17:00:00.000Z');
     expect(agendaContext({ offer: [slot], meeting: { label: 'martes', meetUrl: null }, busy: [] })).toContain('ya tiene una junta');
+  });
+});
+
+describe('correo para la invitación', () => {
+  it('normaliza, acepta vacío y detecta mal escritos', () => {
+    expect(normalizeEmail(' Ana.Lopez@Gmail.com. ')).toBe('ana.lopez@gmail.com');
+    expect(normalizeEmail('mailto:x@y.mx')).toBe('x@y.mx');
+    expect(normalizeEmail('')).toBeNull();
+    expect(normalizeEmail('ana@gmail')).toBe('invalid');
+    expect(normalizeEmail('ana gmail.com')).toBe('invalid');
+  });
+  it('la confirmación dice a dónde llegó la invitación', () => {
+    const slot = { start: '2026-12-07T17:00:00.000Z', end: '2026-12-07T17:30:00.000Z', label: 'lunes 7 de diciembre, 11:00' };
+    expect(meetingConfirmation(slot, 'https://meet.google.com/abc', 'ana@gmail.com'))
+      .toBe('📅 lunes 7 de diciembre, 11:00 (hora del centro, 30 min)\nLink de Google Meet: https://meet.google.com/abc\nTe mandé la invitación a ana@gmail.com ✉️');
   });
 });

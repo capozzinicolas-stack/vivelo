@@ -96,13 +96,17 @@ export async function agendaBusy(supabase: SupabaseClient, from: Date, to: Date)
 /** Crea la junta con link de Google Meet */
 export async function createAgendaMeeting(supabase: SupabaseClient, m: {
   start: string; end: string; summary: string; description: string; requestId: string;
+  /** Correo del proveedor: Google le manda la invitacion */
+  attendeeEmail?: string | null;
 }): Promise<{ eventId: string; meetUrl: string | null }> {
   const c = await authedCalendar(supabase);
   if (!c) throw new Error('Calendario no conectado');
   const { data } = await c.cal.events.insert({
     calendarId: c.calendarId,
     conferenceDataVersion: 1,
+    sendUpdates: m.attendeeEmail ? 'all' : 'none',
     requestBody: {
+      attendees: m.attendeeEmail ? [{ email: m.attendeeEmail }] : undefined,
       summary: m.summary,
       description: m.description,
       start: { dateTime: m.start, timeZone: 'America/Mexico_City' },

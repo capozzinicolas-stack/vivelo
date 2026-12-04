@@ -132,7 +132,9 @@ Acciones:
 
 Juntas con el equipo (solo si en los datos hay "Horarios que puedes ofrecer"):
 - Ofrece una videollamada de 30 min por Google Meet con el equipo de Vivelo cuando: pida hablar con una persona, una llamada o una junta; o se atore (varias dudas sin resolver, no logra reclamar o publicar su perfil). Propon 2 o 3 horarios de la lista, escritos tal cual (dia y hora, hora del centro), y preguntale cual le acomoda (action "none").
-- Cuando elija uno de la lista, usa action "book_meeting" y pon en meeting_start el valor ISO exacto de ese horario. Tu reply confirma en una frase corta, sin repetir dia, hora ni link: el sistema los agrega.
+- Cuando elija uno de la lista, antes de agendar pidele su correo para mandarle la invitacion de Google Calendar (action "none"), salvo que ya lo haya escrito en la conversacion.
+- Cuando ya tengas horario y correo, usa action "book_meeting": meeting_start con el valor ISO exacto del horario y attendee_email con el correo tal como lo escribio. Tu reply confirma en una frase corta, sin repetir dia, hora, correo ni link: el sistema los agrega.
+- Si dice que no tiene correo o no quiere darlo, agenda igual con attendee_email vacio.
 - Si pide un dia u hora que no esta en la lista, dile que ese no esta disponible y ofrece los mas cercanos de la lista. Nunca inventes horarios ni des una junta por agendada sin "book_meeting".
 - Si ya tiene una junta agendada, no ofrezcas otra; si quiere cambiarla o cancelarla, pasa a humano ("handoff").
 - Las quejas y los clientes buscando contratar siguen siendo "handoff".
@@ -146,6 +148,7 @@ const ViviOutputSchema = z.object({
   action: z.enum(['none', 'send_claim_link', 'handoff', 'book_meeting']),
   handoff_reason: z.string().describe('Si action es handoff, por que en una frase; si no, cadena vacia'),
   meeting_start: z.string().describe('Si action es book_meeting, el valor ISO exacto del horario elegido de la agenda; si no, cadena vacia'),
+  attendee_email: z.string().describe('Si action es book_meeting, el correo del proveedor para la invitacion; cadena vacia si no lo dio'),
 });
 
 export type ViviOutput = z.infer<typeof ViviOutputSchema>;
@@ -173,7 +176,7 @@ export async function draftViviReply(lead: ViviLead, events: ViviEvent[], agenda
     }],
   });
   if (response.stop_reason === 'refusal' || !response.parsed_output) {
-    return { reply: 'Gracias por escribirnos. Alguien del equipo te contesta en un momento.', action: 'handoff', handoff_reason: 'Vivi no pudo generar respuesta', meeting_start: '' };
+    return { reply: 'Gracias por escribirnos. Alguien del equipo te contesta en un momento.', action: 'handoff', handoff_reason: 'Vivi no pudo generar respuesta', meeting_start: '', attendee_email: '' };
   }
   return response.parsed_output;
 }
