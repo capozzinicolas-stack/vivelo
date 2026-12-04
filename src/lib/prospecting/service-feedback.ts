@@ -1,9 +1,10 @@
 import type { TemplateMessage } from './outreach';
+import { templatesKillSwitchOff } from '@/lib/kapso-templates';
 
 /**
  * Mensajes de WhatsApp para proveedores (numero de Kapso). Si la ventana de
  * 24 h esta abierta va texto libre; si esta cerrada, la plantilla aprobada
- * equivalente (cuando existe y OUTREACH_PROVIDER_TEMPLATES=true).
+ * equivalente (cuando existe y Meta ya la aprobo).
  *
  *   claimed            reclamo su perfil → gracias + que falta para activarlo
  *   created            registro un servicio nuevo → gracias + evaluacion de mejoras
@@ -76,8 +77,9 @@ export const TOUCH_REPEAT_HOURS: Record<TouchKind, number | null> = {
   no_service: null,
 };
 
+/** Automatico: cada plantilla se usa cuando Meta la aprueba. 'false' en la env la apaga. */
 export function providerTemplatesEnabled(): boolean {
-  return process.env.OUTREACH_PROVIDER_TEMPLATES === 'true';
+  return !templatesKillSwitchOff('OUTREACH_PROVIDER_TEMPLATES');
 }
 
 /** Texto libre solo si el proveedor escribio hace menos de esto (Meta da 24 h) */

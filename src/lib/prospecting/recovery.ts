@@ -12,6 +12,7 @@
  */
 
 import { servicePhrase } from './outreach';
+import { templatesKillSwitchOff } from '@/lib/kapso-templates';
 import type { TemplateMessage } from './outreach';
 
 export type RecoveryFamily = 'claim' | 'publish';
@@ -208,7 +209,7 @@ export function recoveryTemplate(lead: Pick<RecoveryLead, 'business_name'>, d: R
   };
 }
 
-/** Plantillas de recordatorio ya aprobadas por Meta (se prende con env) */
+/** Automatico: cada plantilla se usa cuando Meta la aprueba. 'false' en la env la apaga. */
 export function recoveryTemplatesEnabled(): boolean {
-  return process.env.OUTREACH_RECOVERY_TEMPLATES === 'true';
+  return !templatesKillSwitchOff('OUTREACH_RECOVERY_TEMPLATES');
 }

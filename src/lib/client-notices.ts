@@ -1,5 +1,6 @@
 import type { TemplateMessage } from '@/lib/prospecting/outreach';
 import { formatEventDate, formatTime } from '@/lib/prospecting/service-feedback';
+import { templatesKillSwitchOff } from '@/lib/kapso-templates';
 
 /**
  * Avisos de WhatsApp al CLIENTE (numero de Kapso). Mirlo dejo de entregar en
@@ -26,8 +27,9 @@ export const CLIENT_EVENT_TYPE: Record<ClientNoticeKind, string> = {
   booking_completed: 'client_booking_completed',
 };
 
+/** Automatico: cada plantilla se usa cuando Meta la aprueba. 'false' en la env la apaga. */
 export function clientTemplatesEnabled(): boolean {
-  return process.env.CLIENT_WA_TEMPLATES === 'true';
+  return !templatesKillSwitchOff('CLIENT_WA_TEMPLATES');
 }
 
 export interface ClientNoticeInput {
