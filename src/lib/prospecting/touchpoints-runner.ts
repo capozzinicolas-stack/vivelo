@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
+import { isTemplateApproved } from '@/lib/kapso-templates';
 import { logEvent } from './outreach-runner';
 import { outreachSendEnabled } from './outreach';
 import { toMexicoE164 } from './normalize';
@@ -182,6 +183,8 @@ export async function sendProviderTouch(
     const tpl = touchTemplate(input);
     if (!tpl) return { sent: false, reason: 'window_closed' };
     if (!providerTemplatesEnabled()) return { sent: false, reason: 'templates_disabled' };
+    // Aun no aprobada por Meta: no se registra nada, asi el aviso sale cuando se apruebe
+    if (!(await isTemplateApproved(tpl.name, tpl.language))) return { sent: false, reason: 'template_not_approved' };
     const res = await sendKapsoTemplate(lead.phone_e164, tpl);
     // El cuerpo guarda la marca del servicio para no repetir el aviso
     const body = `[${tpl.name}]${service ? ` "${String(service.title).trim()}"` : ''} ${tpl.params.map(p => `${p.name}=${p.value}`).join(' ')}`;

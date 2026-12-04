@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
+import { isTemplateApproved } from '@/lib/kapso-templates';
 import { claimUrl } from './claims';
 import { logEvent } from './outreach-runner';
 import { outreachSendEnabled } from './outreach';
@@ -105,7 +106,13 @@ export async function processRecovery(supabase: SupabaseClient, capRemaining: nu
     if (!d) continue;
 
     const base = { leadId: lead.id, business: lead.business_name, family: d.family, touch: d.touch, mode: d.mode };
-    if (d.mode === 'template' && !templatesOn) { results.push({ ...base, outcome: 'no_template' }); continue; }
+    if (d.mode === 'template') {
+      // Espera a que Meta apruebe la plantilla; el recordatorio sigue pendiente
+      const tpl = recoveryTemplate(lead, d);
+      if (!templatesOn || !(await isTemplateApproved(tpl.name, tpl.language))) {
+        results.push({ ...base, outcome: 'no_template' }); continue;
+      }
+    }
     if (!enabled) { results.push({ ...base, outcome: 'would_send' }); continue; }
     if (d.mode === 'template' && remaining <= 0) { results.push({ ...base, outcome: 'cap' }); continue; }
 

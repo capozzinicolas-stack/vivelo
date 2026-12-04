@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate } from '@/lib/kapso';
+import { isTemplateApproved } from '@/lib/kapso-templates';
 import { outreachSendEnabled } from '@/lib/prospecting/outreach';
 import { toMexicoE164 } from '@/lib/prospecting/normalize';
 import {
@@ -60,6 +61,7 @@ export async function sendClientNotice(supabase: SupabaseClient, args: ClientNot
 
     const tpl = clientNoticeTemplate(input);
     if (!tpl) return { sent: false, reason: 'missing_data' };
+    if (!(await isTemplateApproved(tpl.name, tpl.language))) return { sent: false, reason: 'template_not_approved' };
 
     const res = await sendKapsoTemplate(phone, tpl);
     const { error } = await supabase.from('whatsapp_events').insert({
