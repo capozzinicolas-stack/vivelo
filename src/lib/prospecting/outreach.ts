@@ -168,6 +168,28 @@ const BUSY_PATTERNS = [
   /\b(estoy|ando|voy) manejando\b/,
 ];
 
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * "En un par de semanas vemos", "prefiero esperar", "escribanme en enero":
+ * le interesa mas adelante. Devuelve cuando volver a escribirle, o null.
+ */
+export function laterUntil(text: string | null | undefined, at: Date): Date | null {
+  if (!text) return null;
+  const t = norm(text).replace(/\s+/g, ' ');
+  const enero = /\benero\b/.test(t) && /(escrib|habl|vemos|platic|contact|busc|retom|chec|revis|hasta enero|para enero|a partir de enero)/.test(t);
+  if (enero || /(despues|pasando) (de )?(las fiestas|navidad|diciembre|la temporada|temporada)|ano nuevo|el otro ano|el ano que (entra|viene)/.test(t)) {
+    return nextJanuary(at);
+  }
+  if (/\b(proximo|siguiente) mes\b|\bmes que (entra|viene)\b|\ben un mes\b|\bpar de meses\b/.test(t)) return new Date(at.getTime() + 30 * DAY);
+  if (/\b(par|un par) (de |se )?semanas\b|\ben (dos|2|unas|unas dos|un par de) semanas\b|\bquincena\b/.test(t)) return new Date(at.getTime() + 14 * DAY);
+  if (/\b(proxima|siguiente) semana\b|\bsemana que (entra|viene)\b|\ben una semana\b/.test(t)) return new Date(at.getTime() + 7 * DAY);
+  if (/\bprefiero esperar\b|\bmas adelante\b|\bmas delante\b|\b(ahorita|ahora) no (es|me es) (buen|el) momento\b|\btemporada (alta|de mucho trabajo)\b/.test(t)) {
+    return new Date(at.getTime() + 14 * DAY);
+  }
+  return null;
+}
+
 /** El lead dice que ahora no puede (esta en un evento, ocupado) */
 export function isBusyReply(text: string | null | undefined): boolean {
   if (!text) return false;
@@ -189,13 +211,13 @@ export function classifyReply(text: string): ReplyIntent {
     return 'opt_out';
   }
   if (t.includes('ya no me interesa') || t === 'no me interesa' || t === 'no gracias') return 'opt_out';
-  if (t.includes('escribanme en enero')) return 'later';
   if (t === 'ahora no') return 'not_now';
+  if (laterUntil(t, new Date())) return 'later';
   if (isBusyReply(t)) return 'busy';
   return 'interested';
 }
 
-/** Proximo 12 de enero (para "Escríbanme en enero") */
+/** Proximo 12 de enero (para "Escríbanme en enero" / "pasando las fiestas") */
 export function nextJanuary(now: Date): Date {
   const year = now.getUTCMonth() === 0 && now.getUTCDate() < 12 ? now.getUTCFullYear() : now.getUTCFullYear() + 1;
   return new Date(Date.UTC(year, 0, 12, 17, 0, 0));

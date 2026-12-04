@@ -8,7 +8,7 @@ import { RECOVERY_TEMPLATES } from './recovery';
 import {
   OUTREACH_STEPS, buildTemplateMessage, dueStep, shouldMarkLost, afterSendUpdate, classifyReply,
   isPermanentSendError, MAX_PERMANENT_FAILURES,
-  nextJanuary, claimLinkReply, OPT_OUT_REPLY, outreachSendEnabled, outreachTemplateSet, outreachDailyCap,
+  nextJanuary, laterUntil, claimLinkReply, OPT_OUT_REPLY, outreachSendEnabled, outreachTemplateSet, outreachDailyCap,
   type OutreachLead, type TemplateMessage,
 } from './outreach';
 
@@ -197,8 +197,9 @@ export async function handleInboundMessage(supabase: SupabaseClient, msg: Inboun
     update.status = 'opted_out';
     update.opt_out_at = now.toISOString();
   } else if (intent === 'later' && earlyStage) {
-    update.status = 'lost';
-    update.next_action_at = nextJanuary(now).toISOString();
+    // Sigue vivo: recovery le vuelve a escribir en la fecha que pidio
+    update.status = 'replied';
+    update.next_action_at = (laterUntil(msg.text, now) ?? nextJanuary(now)).toISOString();
   } else if (intent === 'not_now' && earlyStage) {
     update.status = 'lost';
   } else if ((intent === 'interested' || intent === 'busy') && earlyStage) {

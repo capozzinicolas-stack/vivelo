@@ -3,7 +3,7 @@ import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { isTemplateApproved } from '@/lib/kapso-templates';
 import { claimUrl } from './claims';
 import { logEvent } from './outreach-runner';
-import { outreachSendEnabled, isBusyReply, mentionsEvent } from './outreach';
+import { outreachSendEnabled, isBusyReply, mentionsEvent, laterUntil } from './outreach';
 import {
   recoveryDue, recoveryText, recoveryTemplate, recoveryFamilyOf, recoveryTemplatesEnabled, isAutoReply,
   RECOVERY_TEXT_EVENT, type RecoveryLead, type RecoveryContext, type RecoveryDecision,
@@ -45,13 +45,27 @@ export function lastBusyReply(inbound: { body: string | null; created_at: string
     .filter(e => e.body && !/^Reacted with /.test(e.body))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const last = real[real.length - 1];
-  return last && isBusyReply(last.body) ? { at: last.created_at, event: mentionsEvent(last.body) } : null;
+  return last && isBusyReply(last.body) && !laterUntil(last.body, new Date(last.created_at)) ? { at: last.created_at, event: mentionsEvent(last.body) } : null;
+}
+
+/**
+ * Si el ultimo mensaje real del lead pidio que le escribieramos mas adelante
+ * ("en un par de semanas vemos"), hasta cuando. Las reacciones no cuentan.
+ */
+export function lastLaterReply(inbound: { body: string | null; created_at: string }[]): RecoveryContext['snooze'] {
+  const real = inbound
+    .filter(e => e.body && !/^Reacted with /.test(e.body))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const last = real[real.length - 1];
+  const until = last ? laterUntil(last.body, new Date(last.created_at)) : null;
+  return until ? { at: last.created_at, until: until.toISOString() } : null;
 }
 
 /** Arma el contexto de cada lead a partir de sus mensajes salientes */
 export function buildRecoveryContext(
   events: OutEvent[], service: RecoveryContext['service'], hasActiveService: boolean, inboundTexts: (string | null)[] = [],
   busy: RecoveryContext['busy'] = null,
+  snooze: RecoveryContext['snooze'] = null,
 ): RecoveryContext {
   const ok = events.filter(e => e.status !== 'failed').sort((a, b) => a.created_at.localeCompare(b.created_at));
   const touches = ok.flatMap(e => {
@@ -65,6 +79,7 @@ export function buildRecoveryContext(
     linkSentAt: withLink.length ? withLink[withLink.length - 1].created_at : null,
     onlyAutoReplies: inboundTexts.length > 0 && inboundTexts.every(isAutoReply),
     busy,
+    snooze,
     service,
     hasActiveService,
   };
@@ -129,6 +144,7 @@ export async function processRecovery(
       !!lead.profile_id && active.has(lead.profile_id),
       leadInbound.map(e => e.body),
       lastBusyReply(leadInbound),
+      lastLaterReply(leadInbound),
     );
     const d = recoveryDue(lead, ctx, now);
     if (!d || (opts.onlyBusy && !d.busy)) continue;

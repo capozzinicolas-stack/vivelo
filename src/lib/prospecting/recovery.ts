@@ -112,6 +112,8 @@ export interface RecoveryContext {
   onlyAutoReplies?: boolean;
   /** Su ultimo mensaje fue "ahorita no puedo / estoy en un evento" */
   busy?: { at: string; event: boolean } | null;
+  /** Su ultimo mensaje fue "escribanme en unas semanas / en enero": hasta cuando esperar */
+  snooze?: { at: string; until: string } | null;
   /** Servicio del proveedor despues de reclamar; null si no aplica */
   service: { status: string; hasImages: boolean } | null;
   /** El proveedor ya tiene algun servicio activo */
@@ -133,6 +135,8 @@ export interface RecoveryDecision {
   reason?: PublishReason;
   /** Seguimiento a quien dijo que estaba ocupado; event = menciono un evento */
   busy?: { event: boolean };
+  /** Le escribimos en la fecha que pidio ("en un par de semanas vemos") */
+  callback?: boolean;
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -159,6 +163,19 @@ export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date)
   if (['opted_out', 'discarded', 'lost'].includes(lead.status)) return null;
 
   const t = now.getTime();
+  // Pidio que le escribieramos mas adelante: nada hasta esa fecha, y entonces un mensaje
+  if (ctx.snooze) {
+    const until = ms(ctx.snooze.until);
+    if (t < until) return null;
+    const called = ctx.touches.some(x => ms(x.at) >= until);
+    if (!called && !lead.claimed_at && lead.claim_token) {
+      const done = ctx.touches.filter(x => x.family === 'claim').length;
+      return {
+        family: 'claim', touch: done + 1, mode: inTextWindow(lead, now) ? 'text' : 'template',
+        opened: !!lead.claim_opened_at, callback: true,
+      };
+    }
+  }
   // Dijo "ahorita no puedo": un solo texto antes de que cierre la ventana
   if (ctx.busy && !lead.claimed_at && !ctx.touches.some(x => x.family === 'claim' && ms(x.at) > ms(ctx.busy!.at))) {
     const since = t - ms(ctx.busy.at);
@@ -235,6 +252,9 @@ export function recoveryText(
   const n = negocio(lead);
   if (d.family === 'claim') {
     const link = links.claimUrl ? `\n\n${links.claimUrl}` : '';
+    if (d.callback) {
+      return `¡Hola! 😊 Quedamos en escribirte por estas fechas. El perfil de ${n} en Vivelo sigue guardado; cuando quieras lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nSi prefieres dejarlo para otro momento, contéstame y lo movemos.`;
+    }
     if (d.busy) {
       const hi = d.busy.event ? '¡Hola! ¿Cómo te fue en el evento? 🎉' : '¡Hola! Ya con más calma 😊';
       return `${hi} Te dejo el perfil que armamos para ${n} en Vivelo. Ahí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
