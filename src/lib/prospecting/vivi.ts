@@ -3,6 +3,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { servicePhrase } from './outreach';
 import { TOUCH_TEMPLATE_GIST } from './service-feedback';
+import type { ViviAgenda } from '@/lib/vivi-agenda/agenda';
 
 /**
  * Vivi para proveedores: contesta por WhatsApp a los leads de prospeccion
@@ -91,7 +92,7 @@ export function leadContext(lead: ViviLead): string {
   ].join('\n');
 }
 
-export type ViviAction = 'none' | 'send_claim_link' | 'handoff';
+export type ViviAction = 'none' | 'send_claim_link' | 'handoff' | 'book_meeting';
 
 /** Texto final: la respuesta de Vivi + el link (si aplica), pegado por codigo */
 export function composeReply(reply: string, action: ViviAction, link: string | null): string {
@@ -123,10 +124,18 @@ Estilo:
 
 Acciones:
 - "send_claim_link": cuando muestre interes, pregunte como registrarse o pida el link, y aun no tiene cuenta de proveedor. No lo mandes si ya se lo mandaste en los ultimos mensajes, salvo que lo pida.
-- "handoff": si pide hablar con una persona, tiene una queja, pregunta algo que no esta arriba, o es un cliente buscando contratar (no un proveedor). Tu reply avisa que alguien del equipo le escribe pronto.
+- "handoff": si tiene una queja, pregunta algo que no esta arriba, es un cliente buscando contratar (no un proveedor), o pide hablar con una persona y no hay horarios en la agenda. Tu reply avisa que alguien del equipo le escribe pronto.
+- "book_meeting": cuando elige uno de los horarios de la agenda para su junta (ver abajo).
 - "none": en cualquier otro caso.
 - Si dice que ahora no o que le escribamos despues, agradece en una frase y despidete (action "none"). Si dice cuando (en unas semanas, el proximo mes, en enero), dile que le escribes por esas fechas.
 - Si dice que ahorita no puede porque esta en un evento, trabajando u ocupado, deseale que le vaya muy bien y dile que le escribes mas tarde con calma (action "none"; no mandes el link ahora).
+
+Juntas con el equipo (solo si en los datos hay "Horarios que puedes ofrecer"):
+- Ofrece una videollamada de 30 min por Google Meet con el equipo de Vivelo cuando: pida hablar con una persona, una llamada o una junta; o se atore (varias dudas sin resolver, no logra reclamar o publicar su perfil). Propon 2 o 3 horarios de la lista, escritos tal cual (dia y hora, hora del centro), y preguntale cual le acomoda (action "none").
+- Cuando elija uno de la lista, usa action "book_meeting" y pon en meeting_start el valor ISO exacto de ese horario. Tu reply confirma en una frase corta, sin repetir dia, hora ni link: el sistema los agrega.
+- Si pide un dia u hora que no esta en la lista, dile que ese no esta disponible y ofrece los mas cercanos de la lista. Nunca inventes horarios ni des una junta por agendada sin "book_meeting".
+- Si ya tiene una junta agendada, no ofrezcas otra; si quiere cambiarla o cancelarla, pasa a humano ("handoff").
+- Las quejas y los clientes buscando contratar siguen siendo "handoff".
 
 Si ya tiene cuenta de proveedor (reclamo su perfil o se registro por su cuenta):
 - No le mandes el link de reclamo. Ayudale a completar su servicio desde su panel de proveedor (fotos de sus eventos, descripcion de que incluye, horas incluidas, extras, zonas, politica de cancelacion) para que el equipo lo apruebe.
@@ -134,13 +143,24 @@ Si ya tiene cuenta de proveedor (reclamo su perfil o se registro por su cuenta):
 
 const ViviOutputSchema = z.object({
   reply: z.string().describe('Mensaje de WhatsApp para el proveedor, 1-3 oraciones, sin URLs'),
-  action: z.enum(['none', 'send_claim_link', 'handoff']),
+  action: z.enum(['none', 'send_claim_link', 'handoff', 'book_meeting']),
   handoff_reason: z.string().describe('Si action es handoff, por que en una frase; si no, cadena vacia'),
+  meeting_start: z.string().describe('Si action es book_meeting, el valor ISO exacto del horario elegido de la agenda; si no, cadena vacia'),
 });
 
 export type ViviOutput = z.infer<typeof ViviOutputSchema>;
 
-export async function draftViviReply(lead: ViviLead, events: ViviEvent[]): Promise<ViviOutput> {
+/** Seccion de agenda para el prompt */
+export function agendaContext(agenda: ViviAgenda | null | undefined): string {
+  if (!agenda) return 'Agenda del equipo: no disponible (si pide hablar con alguien, usa handoff).';
+  if (agenda.meeting) {
+    return `Agenda del equipo: ya tiene una junta agendada el ${agenda.meeting.label} (hora del centro). No ofrezcas otra.`;
+  }
+  if (!agenda.offer.length) return 'Agenda del equipo: sin horarios libres esta semana (si pide hablar con alguien, usa handoff).';
+  return ['Horarios que puedes ofrecer (Google Meet de 30 min, hora del centro):', ...agenda.offer.map(s => `- ${s.label} → meeting_start: ${s.start}`)].join('\n');
+}
+
+export async function draftViviReply(lead: ViviLead, events: ViviEvent[], agenda?: ViviAgenda | null): Promise<ViviOutput> {
   const client = new Anthropic();
   const response = await client.messages.parse({
     model: 'claude-opus-5-5',
@@ -149,11 +169,11 @@ export async function draftViviReply(lead: ViviLead, events: ViviEvent[]): Promi
     system: VIVI_SYSTEM,
     messages: [{
       role: 'user',
-      content: `Datos del proveedor:\n${leadContext(lead)}\n\nConversacion (mas reciente al final):\n${buildTranscript(events)}\n\nEscribe la siguiente respuesta de Vivi.`,
+      content: `Datos del proveedor:\n${leadContext(lead)}\n\n${agendaContext(agenda)}\n\nConversacion (mas reciente al final):\n${buildTranscript(events)}\n\nEscribe la siguiente respuesta de Vivi.`,
     }],
   });
   if (response.stop_reason === 'refusal' || !response.parsed_output) {
-    return { reply: 'Gracias por escribirnos. Alguien del equipo te contesta en un momento.', action: 'handoff', handoff_reason: 'Vivi no pudo generar respuesta' };
+    return { reply: 'Gracias por escribirnos. Alguien del equipo te contesta en un momento.', action: 'handoff', handoff_reason: 'Vivi no pudo generar respuesta', meeting_start: '' };
   }
   return response.parsed_output;
 }

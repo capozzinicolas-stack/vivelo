@@ -278,6 +278,7 @@ export const ADMIN_LEVEL_CONFIG: Record<AdminLevel, {
       '/dashboard/prospeccion',
       '/dashboard/inbox',
       '/dashboard/plantillas',
+      '/dashboard/agenda',
       '/dashboard/perfil',
     ],
   },

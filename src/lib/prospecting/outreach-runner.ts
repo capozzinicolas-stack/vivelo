@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { alertAdmins } from '@/lib/alerts';
 import { toMexicoE164 } from './normalize';
-import { viviGate, composeReply, hasAccount, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent } from './vivi';
+import { getViviAgenda, bookViviMeeting, meetingConfirmation, slotTakenText, type ViviAgenda } from '@/lib/vivi-agenda/agenda';
+import { viviGate, composeReply, hasAccount, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent, type ViviOutput } from './vivi';
 import { ensureClaimToken, claimUrl } from './claims';
 import { RECOVERY_TEMPLATES } from './recovery';
 import {
@@ -298,14 +299,20 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
     .order('created_at', { ascending: true })
     .limit(60);
 
-  let out;
+  let out: ViviOutput;
+  let agenda: ViviAgenda | null = null;
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
-    out = await draftViviReply(lead, (events || []) as ViviEvent[]);
+    agenda = await getViviAgenda(supabase, lead.id);
+    out = await draftViviReply(lead, (events || []) as ViviEvent[], agenda);
   } else {
     // Sin IA: solo el link de reclamo, una vez
     const alreadySent = (events || []).some(e => e.template_name === 'claim_link' || e.template_name === 'vivi');
     if (alreadySent || hasAccount(lead)) return { replied: false, reason: 'no_ai' };
-    out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '' };
+    out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '', meeting_start: '' };
+  }
+  // Sin agenda no se puede agendar: pasa a humano como antes
+  if (out.action === 'book_meeting' && !agenda) {
+    out = { ...out, action: 'handoff' as const, handoff_reason: 'Quiere una junta y la agenda no esta disponible' };
   }
 
   let link: string | null = null;
@@ -319,10 +326,29 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
   // Llego otro mensaje mientras se redactaba: lo contesta ese turno, con todo el contexto
   if (!(await isLatestInbound()).ok) return { replied: false, reason: 'newer_message' };
 
-  const res = await sendKapsoText(lead.phone_e164, text, { source: 'vivi' });
+  let finalText = text;
+  if (out.action === 'book_meeting' && agenda) {
+    const booked = await bookViviMeeting(supabase, { id: lead.id, business_name: lead.business_name, phone_e164: lead.phone_e164 }, out.meeting_start, agenda);
+    if (booked.ok) {
+      finalText = `${text}\n\n${meetingConfirmation(booked.slot, booked.meetUrl)}`;
+      await alertAdmins(`Vivi agendo una junta: ${lead.business_name}`, [
+        `Cuando: ${booked.slot.label} (hora del centro, 30 min)`,
+        `Google Meet: ${booked.meetUrl ?? 'sin link'}`,
+        `Telefono: ${lead.phone_e164}`,
+        'Ya esta en el calendario de admin. La conversacion esta en el Inbox WhatsApp.',
+      ]);
+    } else if (booked.reason === 'taken') {
+      finalText = slotTakenText(agenda.offer.filter(s => s.start !== out.meeting_start));
+    } else {
+      finalText = 'Gracias, en un momento alguien del equipo te confirma el horario por aquí 🙌';
+      out = { ...out, action: 'handoff' as const, handoff_reason: `No se pudo crear la junta en el calendario: ${booked.error ?? 'error'}` };
+    }
+  }
+
+  const res = await sendKapsoText(lead.phone_e164, finalText, { source: 'vivi' });
   await logEvent(supabase, {
     lead_id: lead.id, direction: 'outbound', template_name: out.reply ? 'vivi' : 'claim_link',
-    body: text, wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
+    body: finalText, wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,
   });
 
   if (out.action === 'handoff') {
