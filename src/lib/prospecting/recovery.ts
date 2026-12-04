@@ -28,6 +28,12 @@ export const RECOVERY_SECOND_DELAY_DAYS = 3;
 export const PUBLISH_FIRST_DELAY_HOURS = 20;
 /** Texto libre solo si el lead escribio hace menos de esto (la ventana de Meta es 24 h) */
 export const TEXT_WINDOW_HOURS = 22;
+/**
+ * Lead que dijo "estoy en un evento": seguimiento desde 1.5 h despues y hasta
+ * 23.5 h (los crons corren 9:00 y 11:00 CDMX, asi siempre cae uno en medio).
+ */
+export const BUSY_MIN_HOURS = 1.5;
+export const BUSY_WINDOW_HOURS = 23.5;
 
 /**
  * Plantillas de Meta para recordatorios fuera de la ventana de 24 h.
@@ -104,6 +110,8 @@ export interface RecoveryContext {
   linkSentAt: string | null;
   /** Todo lo que escribio el lead fue respuesta automatica de su negocio */
   onlyAutoReplies?: boolean;
+  /** Su ultimo mensaje fue "ahorita no puedo / estoy en un evento" */
+  busy?: { at: string; event: boolean } | null;
   /** Servicio del proveedor despues de reclamar; null si no aplica */
   service: { status: string; hasImages: boolean } | null;
   /** El proveedor ya tiene algun servicio activo */
@@ -123,6 +131,8 @@ export interface RecoveryDecision {
   firstLink?: boolean;
   /** Solo en "publish": que le falta */
   reason?: PublishReason;
+  /** Seguimiento a quien dijo que estaba ocupado; event = menciono un evento */
+  busy?: { event: boolean };
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -149,6 +159,17 @@ export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date)
   if (['opted_out', 'discarded', 'lost'].includes(lead.status)) return null;
 
   const t = now.getTime();
+  // Dijo "ahorita no puedo": un solo texto antes de que cierre la ventana
+  if (ctx.busy && !lead.claimed_at && !ctx.touches.some(x => x.family === 'claim' && ms(x.at) > ms(ctx.busy!.at))) {
+    const since = t - ms(ctx.busy.at);
+    const done = ctx.touches.filter(x => x.family === 'claim').length;
+    if (lead.claim_token && !lead.claim_opened_at && done < RECOVERY_MAX_TOUCHES
+      && since >= BUSY_MIN_HOURS * HOUR_MS && since < BUSY_WINDOW_HOURS * HOUR_MS
+      && t - ms(ctx.lastOutboundAt) >= BUSY_MIN_HOURS * HOUR_MS) {
+      return { family: 'claim', touch: done + 1, mode: 'text', opened: false, busy: { event: ctx.busy.event } };
+    }
+    if (since < BUSY_WINDOW_HOURS * HOUR_MS) return null; // aun no toca; no mezclar con el recordatorio normal
+  }
   // Nunca encimar un recordatorio sobre una conversacion reciente
   if (t - ms(ctx.lastOutboundAt) < RECOVERY_FIRST_DELAY_HOURS * HOUR_MS) return null;
   if (lead.last_inbound_at && t - ms(lead.last_inbound_at) < RECOVERY_FIRST_DELAY_HOURS * HOUR_MS) return null;
@@ -172,6 +193,7 @@ export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date)
     return { family: 'publish', touch: done.length + 1, mode, reason };
   }
   if (lead.claimed_at) return null; // reclamando en este momento
+
 
   // Etapa "claim": hubo contacto real y ya tiene link
   const contacted = !!lead.last_contacted_at || !!lead.last_inbound_at;
@@ -213,6 +235,10 @@ export function recoveryText(
   const n = negocio(lead);
   if (d.family === 'claim') {
     const link = links.claimUrl ? `\n\n${links.claimUrl}` : '';
+    if (d.busy) {
+      const hi = d.busy.event ? '¡Hola! ¿Cómo te fue en el evento? 🎉' : '¡Hola! Ya con más calma 😊';
+      return `${hi} Te dejo el perfil que armamos para ${n} en Vivelo. Ahí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
+    }
     if (d.touch === 1 && d.firstLink) {
       return `¡Hola! 😊 Como te contaba, ya armamos un perfil gratis para ${n} en Vivelo con la info pública de tu negocio. Aquí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
     }

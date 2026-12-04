@@ -201,7 +201,7 @@ export async function handleInboundMessage(supabase: SupabaseClient, msg: Inboun
     update.next_action_at = nextJanuary(now).toISOString();
   } else if (intent === 'not_now' && earlyStage) {
     update.status = 'lost';
-  } else if (intent === 'interested' && earlyStage) {
+  } else if ((intent === 'interested' || intent === 'busy') && earlyStage) {
     update.status = 'replied';
   }
   await supabase.from('provider_leads').update(update).eq('id', lead.id);
@@ -216,7 +216,7 @@ export async function handleInboundMessage(supabase: SupabaseClient, msg: Inboun
   }
 
   // Solo la primera respuesta del lead genera alerta; lo demas lo ves en el historial
-  if (intent === 'interested' && !lead.last_inbound_at) {
+  if ((intent === 'interested' || intent === 'busy') && !lead.last_inbound_at) {
     await alertAdmins(`Respondio un lead: ${lead.business_name}`, [
       `Mensaje: "${msg.text.slice(0, 300)}"`,
       `Telefono: ${phone}`,

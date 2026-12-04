@@ -152,7 +152,33 @@ export function afterSendUpdate(step: number, touchCount: number, now: Date) {
   };
 }
 
-export type ReplyIntent = 'opt_out' | 'not_now' | 'later' | 'interested';
+export type ReplyIntent = 'opt_out' | 'not_now' | 'later' | 'busy' | 'interested';
+
+/**
+ * "Ahorita estoy en un evento", "me agarras ocupada", "al rato lo checo":
+ * le interesa pero no puede ahora. Se le escribe otra vez antes de que se
+ * cierre la ventana de 24 h (ver recovery.ts).
+ */
+const BUSY_PATTERNS = [
+  /\b(estoy|estamos|ando|andamos|me encuentro|nos encontramos)( trabajando)? en (un |una |el |la |pleno |plena )?(evento|servicio|boda|fiesta|montaje|chamba)/,
+  /\bocupad[oa]s?\b/,
+  /\bahorita no (puedo|podemos|me es posible|tengo tiempo)/,
+  /\b(al rato|mas tarde|en un rato|luego|despues|en la noche|manana) (lo |te |le )?(checo|chequeo|reviso|veo|contesto|respondo|escribo|leo)\b/,
+  /\b(lo |te |le )?(checo|chequeo|reviso|veo|contesto|respondo|escribo|leo) (al rato|mas tarde|en un rato|luego|despues|en la noche|manana)\b/,
+  /\b(estoy|ando|voy) manejando\b/,
+];
+
+/** El lead dice que ahora no puede (esta en un evento, ocupado) */
+export function isBusyReply(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const t = norm(text).replace(/\s+/g, ' ');
+  return BUSY_PATTERNS.some(re => re.test(t));
+}
+
+/** Menciona que esta en un evento (para el saludo del seguimiento) */
+export function mentionsEvent(text: string | null | undefined): boolean {
+  return !!text && /\b(evento|boda|fiesta|servicio|montaje)\b/.test(norm(text));
+}
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
@@ -165,6 +191,7 @@ export function classifyReply(text: string): ReplyIntent {
   if (t.includes('ya no me interesa') || t === 'no me interesa' || t === 'no gracias') return 'opt_out';
   if (t.includes('escribanme en enero')) return 'later';
   if (t === 'ahora no') return 'not_now';
+  if (isBusyReply(t)) return 'busy';
   return 'interested';
 }
 

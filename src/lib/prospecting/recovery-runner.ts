@@ -3,7 +3,7 @@ import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { isTemplateApproved } from '@/lib/kapso-templates';
 import { claimUrl } from './claims';
 import { logEvent } from './outreach-runner';
-import { outreachSendEnabled } from './outreach';
+import { outreachSendEnabled, isBusyReply, mentionsEvent } from './outreach';
 import {
   recoveryDue, recoveryText, recoveryTemplate, recoveryFamilyOf, recoveryTemplatesEnabled, isAutoReply,
   RECOVERY_TEXT_EVENT, type RecoveryLead, type RecoveryContext, type RecoveryDecision,
@@ -36,9 +36,22 @@ function siteUrl(): string {
   return process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') || 'https://solovivelo.com';
 }
 
+/**
+ * Si el ultimo mensaje real del lead (sin contar reacciones) fue "ahorita no
+ * puedo / estoy en un evento", cuando lo dijo.
+ */
+export function lastBusyReply(inbound: { body: string | null; created_at: string }[]): RecoveryContext['busy'] {
+  const real = inbound
+    .filter(e => e.body && !/^Reacted with /.test(e.body))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const last = real[real.length - 1];
+  return last && isBusyReply(last.body) ? { at: last.created_at, event: mentionsEvent(last.body) } : null;
+}
+
 /** Arma el contexto de cada lead a partir de sus mensajes salientes */
 export function buildRecoveryContext(
-  events: OutEvent[], service: RecoveryContext['service'], hasActiveService: boolean, inboundTexts: (string | null)[] = []
+  events: OutEvent[], service: RecoveryContext['service'], hasActiveService: boolean, inboundTexts: (string | null)[] = [],
+  busy: RecoveryContext['busy'] = null,
 ): RecoveryContext {
   const ok = events.filter(e => e.status !== 'failed').sort((a, b) => a.created_at.localeCompare(b.created_at));
   const touches = ok.flatMap(e => {
@@ -51,12 +64,19 @@ export function buildRecoveryContext(
     lastOutboundAt: ok.length ? ok[ok.length - 1].created_at : null,
     linkSentAt: withLink.length ? withLink[withLink.length - 1].created_at : null,
     onlyAutoReplies: inboundTexts.length > 0 && inboundTexts.every(isAutoReply),
+    busy,
     service,
     hasActiveService,
   };
 }
 
-export async function processRecovery(supabase: SupabaseClient, capRemaining: number, now = new Date()) {
+/**
+ * onlyBusy: solo el seguimiento a quien dijo "estoy en un evento" (texto
+ * libre, no gasta tope). Lo usa el cron de la manana.
+ */
+export async function processRecovery(
+  supabase: SupabaseClient, capRemaining: number, now = new Date(), opts: { onlyBusy?: boolean } = {},
+) {
   const enabled = outreachSendEnabled();
   const templatesOn = recoveryTemplatesEnabled();
   let remaining = capRemaining;
@@ -102,14 +122,16 @@ export async function processRecovery(supabase: SupabaseClient, capRemaining: nu
   for (const lead of leads) {
     if (!lead.phone_e164) continue;
     const svc = lead.claimed_service_id ? services.get(lead.claimed_service_id) : undefined;
+    const leadInbound = inbound.filter(e => e.lead_id === lead.id);
     const ctx = buildRecoveryContext(
       events.filter(e => e.lead_id === lead.id),
       svc ? { status: svc.status, hasImages: (svc.images?.length ?? 0) > 0 } : null,
       !!lead.profile_id && active.has(lead.profile_id),
-      inbound.filter(e => e.lead_id === lead.id).map(e => e.body),
+      leadInbound.map(e => e.body),
+      lastBusyReply(leadInbound),
     );
     const d = recoveryDue(lead, ctx, now);
-    if (!d) continue;
+    if (!d || (opts.onlyBusy && !d.busy)) continue;
 
     const base = { leadId: lead.id, business: lead.business_name, family: d.family, touch: d.touch, mode: d.mode };
     if (d.mode === 'template') {
