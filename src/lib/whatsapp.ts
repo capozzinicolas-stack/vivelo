@@ -12,6 +12,7 @@ import {
   type MirloTemplateComponent,
 } from '@/lib/mirlo';
 import type { TouchArgs } from '@/lib/prospecting/touchpoints-runner';
+import type { ClientNoticeArgs } from '@/lib/client-notices-runner';
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -192,6 +193,15 @@ function kapsoProviderTouch(args: TouchArgs): void {
     const r = await sendProviderTouch(createAdminSupabaseClient(), args);
     console.log('[Touchpoint]', args.kind, args.bookingId ?? args.profileId, r.reason);
   })().catch(err => console.error('[Touchpoint]', args.kind, err)));
+}
+
+/** Avisos al cliente por Kapso (siempre plantilla) */
+function kapsoClientNotice(args: ClientNoticeArgs): void {
+  keepAlive((async () => {
+    const { sendClientNotice } = await import('@/lib/client-notices-runner');
+    const r = await sendClientNotice(createAdminSupabaseClient(), args);
+    console.log('[ClientNotice]', args.kind, args.bookingId ?? args.profileId, r.reason);
+  })().catch(err => console.error('[ClientNotice]', args.kind, err)));
 }
 
 // ─── Convenience functions (non-blocking, fire-and-forget) ────
@@ -440,22 +450,8 @@ export function waClientBookingConfirmed(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_booking_confirmed',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      servicio: data.serviceTitle,
-      fecha: data.eventDate,
-      horario: data.startTime,
-      monto: `$${data.total.toLocaleString()} MXN`,
-      link: 'https://solovivelo.com/dashboard/cliente/reservas',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_confirmed error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoClientNotice({ profileId: data.clientId, kind: 'booking_confirmed', bookingId: data.bookingId });
 }
 
 export function waClientBookingCancelled(data: {
@@ -467,23 +463,12 @@ export function waClientBookingCancelled(data: {
   refundAmount: number;
   refundPercent: number;
   bookingId: string;
+  /** La reserva aun no estaba confirmada: solo se libero la autorizacion */
+  wasPending?: boolean;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_booking_cancelled',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      servicio: data.serviceTitle,
-      monto_reembolso: `$${data.refundAmount.toLocaleString()} MXN`,
-      porcentaje: String(data.refundPercent),
-      link: 'https://solovivelo.com/dashboard/cliente/reservas',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_cancelled error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoClientNotice({ profileId: data.clientId, kind: 'booking_cancelled', bookingId: data.bookingId, refundAmount: data.refundAmount, refundPercent: data.refundPercent, wasPending: data.wasPending });
 }
 
 export function waClientEventReminder(data: {
@@ -498,22 +483,8 @@ export function waClientEventReminder(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_event_reminder',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      servicio: data.serviceTitle,
-      fecha: data.eventDate,
-      hora: data.startTime,
-      direccion: data.address || 'Ver detalles en tu panel',
-      link: 'https://solovivelo.com/dashboard/cliente/reservas',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_event_reminder error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoClientNotice({ profileId: data.clientId, kind: 'event_reminder', bookingId: data.bookingId });
 }
 
 export function waClientVerificationCodes(data: {
@@ -527,20 +498,8 @@ export function waClientVerificationCodes(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_verification_codes',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      servicio: data.serviceTitle,
-      codigo_inicio: data.startCode,
-      codigo_fin: data.endCode,
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_verification_codes error:', err)));
+  // Va por Kapso (Mirlo no entrega). Los codigos no van por WhatsApp: el cliente los ve en su panel.
+  kapsoClientNotice({ profileId: data.clientId, kind: 'event_today', bookingId: data.bookingId });
 }
 
 export function waClientBookingCompleted(data: {
@@ -552,19 +511,8 @@ export function waClientBookingCompleted(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_booking_completed',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      servicio: data.serviceTitle,
-      link: 'https://solovivelo.com/dashboard/cliente/reservas',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_completed error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoClientNotice({ profileId: data.clientId, kind: 'booking_completed', bookingId: data.bookingId });
 }
 
 export function waClientEventStarted(data: {
@@ -576,18 +524,8 @@ export function waClientEventStarted(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_event_started',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      servicio: data.serviceTitle,
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_event_started error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoClientNotice({ profileId: data.clientId, kind: 'event_started', bookingId: data.bookingId });
 }
 
 export function waClientBookingRejected(data: {
@@ -599,19 +537,8 @@ export function waClientBookingRejected(data: {
   bookingId: string;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_booking_rejected',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      servicio: data.serviceTitle,
-      link: 'https://solovivelo.com/dashboard/cliente/reservas',
-    },
-    bookingId: data.bookingId,
-    serviceId: data.serviceId,
-  }).catch(err => console.error('[WhatsApp] client_booking_rejected error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoClientNotice({ profileId: data.clientId, kind: 'booking_rejected', bookingId: data.bookingId });
 }
 
 // New auth & capture events
@@ -624,17 +551,8 @@ export function waClientPaymentAuthorized(data: {
   total: number;
 }) {
   if (!data.clientPhone) return;
-  keepAlive(sendWhatsAppEvent({
-    eventType: 'client_payment_authorized',
-    recipientId: data.clientId,
-    recipientPhone: data.clientPhone,
-    recipientName: data.clientName,
-    variables: {
-      nombre: data.clientName,
-      monto: `$${data.total.toLocaleString()} MXN`,
-      link: 'https://solovivelo.com/dashboard/cliente/reservas',
-    },
-  }).catch(err => console.error('[WhatsApp] client_payment_authorized error:', err)));
+  // Va por Kapso (Mirlo no entrega).
+  kapsoClientNotice({ profileId: data.clientId, kind: 'payment_authorized', total: data.total });
 }
 
 export function waProviderBookingAccepted(data: {

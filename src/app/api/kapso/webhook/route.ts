@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { verifyKapsoSignature } from '@/lib/kapso';
 import { handleInboundMessage, handleStatusEvent, respondWithVivi } from '@/lib/prospecting/outreach-runner';
+import { handleNonLeadInbound } from '@/lib/prospecting/inbound-other';
 
 /**
  * POST /api/kapso/webhook — eventos de WhatsApp del numero de prospeccion.
@@ -77,7 +78,13 @@ export async function POST(request: Request) {
         const from = m.from || p.conversation?.phone_number || '';
         const text = messageText(m);
         if (!from || !text) continue;
-        const r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
+        let r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
+        if (!r.matched) {
+          // No es lead: puede ser un proveedor sin lead o un cliente (reciben avisos por este numero)
+          const other = await handleNonLeadInbound(supabase, { from, text });
+          console.log('[KapsoWebhook] inbound sin lead', other.action);
+          if (other.action === 'retry_as_lead') r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
+        }
         console.log('[KapsoWebhook] inbound', JSON.stringify(r));
         if (r.matched && r.viviShouldReply) {
           const leadId = r.leadId;

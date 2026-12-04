@@ -312,6 +312,7 @@ export async function POST(request: NextRequest) {
           clientName: clientForWA.full_name || 'Cliente',
           refundAmount: refund_amount,
           refundPercent: refund_percent,
+          wasPending: isPending,
         });
       }
 
