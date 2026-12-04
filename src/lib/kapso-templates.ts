@@ -42,7 +42,7 @@ async function fetchApproved(apiKey: string): Promise<Set<string>> {
   let url: string | null = pageUrl();
   for (let page = 0; url && page < 10; page++) {
     const res: Response = await fetch(url, { headers: { 'X-API-Key': apiKey }, cache: 'no-store' });
-    const json = await res.json().catch(() => ({}));
+    const json: any = await res.json().catch(() => ({})); // eslint-disable-line @typescript-eslint/no-explicit-any
     if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
     for (const k of approvedKeys(json)) keys.add(k);
     // Siguiente pagina por cursor (el "next" de Meta apunta a graph.facebook.com)
@@ -84,4 +84,63 @@ export function resetTemplateCache() {
  */
 export function templatesKillSwitchOff(envVar: string): boolean {
   return process.env[envVar]?.trim().toLowerCase() === 'false';
+}
+
+export interface WaTemplateDetail {
+  id: string;
+  name: string;
+  language: string;
+  status: string;
+  category: string;
+  header: string | null;
+  body: string;
+  footer: string | null;
+  buttons: { type: string; text: string; url?: string }[];
+  params: string[];
+  rejectedReason: string | null;
+}
+
+interface RawComponent { type?: string; text?: string; format?: string; buttons?: { type?: string; text?: string; url?: string }[] }
+
+/** Convierte una plantilla de la API de Meta a algo facil de mostrar */
+export function toTemplateDetail(raw: Record<string, unknown>): WaTemplateDetail {
+  const comps = (Array.isArray(raw.components) ? raw.components : []) as RawComponent[];
+  const byType = (t: string) => comps.find(c => String(c.type).toUpperCase() === t);
+  const body = byType('BODY')?.text || '';
+  const header = byType('HEADER');
+  return {
+    id: String(raw.id ?? ''),
+    name: String(raw.name ?? ''),
+    language: String(raw.language ?? ''),
+    status: String(raw.status ?? '').toUpperCase(),
+    category: String(raw.category ?? '').toUpperCase(),
+    header: header?.text ?? (header?.format ? `[${String(header.format).toLowerCase()}]` : null),
+    body,
+    footer: byType('FOOTER')?.text ?? null,
+    buttons: (byType('BUTTONS')?.buttons || []).map(b => ({ type: String(b.type ?? ''), text: String(b.text ?? ''), ...(b.url ? { url: b.url } : {}) })),
+    params: [...new Set([...body.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map(m => m[1]))],
+    rejectedReason: typeof raw.rejected_reason === 'string' && raw.rejected_reason !== 'NONE' ? raw.rejected_reason : null,
+  };
+}
+
+/** Todas las plantillas del numero (con texto), directo de Kapso. [] en modo mock. */
+export async function listTemplateDetails(): Promise<WaTemplateDetail[]> {
+  const apiKey = process.env.KAPSO_API_KEY?.trim();
+  if (!apiKey) return [];
+  const waba = process.env.KAPSO_WABA_ID?.trim() || DEFAULT_WABA_ID;
+  const fields = 'id,name,language,status,category,components,rejected_reason';
+  const out: WaTemplateDetail[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < 10; page++) {
+    const url: string = `${BASE}/${waba}/message_templates?limit=200&fields=${fields}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
+    const res: Response = await fetch(url, { headers: { 'X-API-Key': apiKey }, cache: 'no-store' });
+    const json: any = await res.json().catch(() => ({})); // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+    for (const r of (Array.isArray(json?.data) ? json.data : [])) out.push(toTemplateDetail(r));
+    after = json?.paging?.next && json?.paging?.cursors?.after ? String(json.paging.cursors.after) : null;
+    if (!after) break;
+  }
+  // La lista nueva tambien refresca el cache de aprobadas
+  cache = { keys: new Set(out.filter(t => t.status === 'APPROVED').map(t => `${t.name}|${t.language}`)), at: Date.now() };
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }

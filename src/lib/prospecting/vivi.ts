@@ -65,6 +65,7 @@ export function buildTranscript(events: ViviEvent[], max = 20): string {
     .map(e => {
       if (e.direction === 'inbound') return `PROVEEDOR: ${e.body ?? ''}`;
       if (e.template_name === 'vivi' || e.template_name?.startsWith('recovery_')) return `VIVI: ${e.body ?? ''}`;
+      if (e.template_name === 'admin_reply') return `EQUIPO VIVELO (persona): ${e.body ?? ''}`;
       // Avisos enviados por plantilla: el cuerpo empieza con [nombre_de_plantilla]
       const sentTemplate = e.body?.match(/^\[(\w+)\]/)?.[1];
       const gist = (e.template_name && TEMPLATE_GIST[e.template_name])
