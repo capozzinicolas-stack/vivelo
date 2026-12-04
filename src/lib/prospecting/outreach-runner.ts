@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { alertAdmins } from '@/lib/alerts';
 import { toMexicoE164 } from './normalize';
-import { getViviAgenda, bookViviMeeting, meetingConfirmation, slotTakenText, type ViviAgenda } from '@/lib/vivi-agenda/agenda';
+import { getViviAgenda, bookViviMeeting, meetingConfirmation, slotTakenText, normalizeEmail, type ViviAgenda } from '@/lib/vivi-agenda/agenda';
 import { viviGate, composeReply, hasAccount, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent, type ViviOutput } from './vivi';
 import { ensureClaimToken, claimUrl } from './claims';
 import { RECOVERY_TEMPLATES } from './recovery';
@@ -308,7 +308,7 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
     // Sin IA: solo el link de reclamo, una vez
     const alreadySent = (events || []).some(e => e.template_name === 'claim_link' || e.template_name === 'vivi');
     if (alreadySent || hasAccount(lead)) return { replied: false, reason: 'no_ai' };
-    out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '', meeting_start: '' };
+    out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '', meeting_start: '', attendee_email: '' };
   }
   // Sin agenda no se puede agendar: pasa a humano como antes
   if (out.action === 'book_meeting' && !agenda) {
@@ -328,11 +328,18 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
 
   let finalText = text;
   if (out.action === 'book_meeting' && agenda) {
-    const booked = await bookViviMeeting(supabase, { id: lead.id, business_name: lead.business_name, phone_e164: lead.phone_e164 }, out.meeting_start, agenda);
-    if (booked.ok) {
-      finalText = `${text}\n\n${meetingConfirmation(booked.slot, booked.meetUrl)}`;
+    const email = normalizeEmail(out.attendee_email);
+    const booked = email === 'invalid'
+      ? null
+      : await bookViviMeeting(supabase, { id: lead.id, business_name: lead.business_name, phone_e164: lead.phone_e164 }, out.meeting_start, agenda, email);
+    if (!booked) {
+      finalText = 'Creo que el correo quedó incompleto 🙈 ¿Me lo confirmas para mandarte la invitación?';
+    } else if (booked.ok) {
+      // Mensaje completo armado por codigo (dia, hora, link y correo); reemplaza la frase de Vivi
+      finalText = meetingConfirmation(booked.slot, booked.meetUrl, booked.invited);
       await alertAdmins(`Vivi agendo una junta: ${lead.business_name}`, [
         `Cuando: ${booked.slot.label} (hora del centro, 30 min)`,
+        `Invitacion enviada a: ${booked.invited ?? 'sin correo'}`,
         `Google Meet: ${booked.meetUrl ?? 'sin link'}`,
         `Telefono: ${lead.phone_e164}`,
         'Ya esta en el calendario de admin. La conversacion esta en el Inbox WhatsApp.',

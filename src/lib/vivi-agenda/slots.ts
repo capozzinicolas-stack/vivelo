@@ -34,6 +34,14 @@ export function slotLabel(startIso: string): string {
   return `${DAYS[l.getUTCDay()]} ${l.getUTCDate()} de ${MONTHS[l.getUTCMonth()]}, ${hh}:${mm}`;
 }
 
+/** "lunes 7 de diciembre a las 10:00" (hora de CDMX), para frases completas */
+export function slotWhen(startIso: string): string {
+  const l = toLocal(new Date(startIso));
+  const hh = l.getUTCHours();
+  const mm = String(l.getUTCMinutes()).padStart(2, '0');
+  return `${DAYS[l.getUTCDay()]} ${l.getUTCDate()} de ${MONTHS[l.getUTCMonth()]} a la${hh === 1 ? '' : 's'} ${hh}:${mm}`;
+}
+
 /** Todos los horarios libres de 30 min en los proximos dias habiles */
 export function freeSlots(now: Date, busy: BusyRange[]): Slot[] {
   const earliest = now.getTime() + MIN_NOTICE_HOURS * HOUR;

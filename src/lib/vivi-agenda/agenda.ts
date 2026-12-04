@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { agendaBusy, createAgendaMeeting } from './google';
-import { freeSlots, offerSlots, pickValidSlot, slotLabel, MEETING_MINUTES, type BusyRange, type Slot } from './slots';
+import { freeSlots, offerSlots, pickValidSlot, slotLabel, slotWhen, MEETING_MINUTES, type BusyRange, type Slot } from './slots';
 
 /** Lo que Vivi sabe de la agenda en cada respuesta */
 export interface ViviAgenda {
@@ -33,8 +33,18 @@ export async function getViviAgenda(supabase: SupabaseClient, leadId: string, no
   }
 }
 
+/**
+ * Correo para la invitacion: null si no dio, 'invalid' si lo escribio mal
+ * (Vivi se lo vuelve a pedir en vez de agendar).
+ */
+export function normalizeEmail(raw: string | null | undefined): string | null | 'invalid' {
+  const e = (raw ?? '').trim().toLowerCase().replace(/^mailto:/, '').replace(/[.,;]+$/, '');
+  if (!e) return null;
+  return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(e) ? e : 'invalid';
+}
+
 export type BookResult =
-  | { ok: true; slot: Slot; meetUrl: string | null }
+  | { ok: true; slot: Slot; meetUrl: string | null; invited: string | null }
   | { ok: false; reason: 'taken' | 'error'; error?: string };
 
 export async function bookViviMeeting(
@@ -42,6 +52,7 @@ export async function bookViviMeeting(
   lead: { id: string; business_name: string; phone_e164: string },
   startIso: string,
   agenda: ViviAgenda,
+  attendeeEmail: string | null = null,
   now = new Date(),
 ): Promise<BookResult> {
   const slot = pickValidSlot(startIso, now, agenda.busy);
@@ -55,15 +66,17 @@ export async function bookViviMeeting(
         `Junta de ${MEETING_MINUTES} min agendada por Vivi por WhatsApp.`,
         `Proveedor: ${lead.business_name}`,
         `WhatsApp: ${lead.phone_e164}`,
+        ...(attendeeEmail ? [`Correo: ${attendeeEmail}`] : []),
         'Conversacion: admin.solovivelo.com/dashboard/inbox',
       ].join('\n'),
       requestId: randomUUID(),
+      attendeeEmail,
     });
     await supabase.from('vivi_meetings').insert({
       lead_id: lead.id, phone_e164: lead.phone_e164, business_name: lead.business_name,
       starts_at: slot.start, ends_at: slot.end, google_event_id: eventId, meet_url: meetUrl,
     });
-    return { ok: true, slot, meetUrl };
+    return { ok: true, slot, meetUrl, invited: attendeeEmail };
   } catch (err) {
     console.error('[ViviAgenda] No se pudo crear la junta:', err);
     return { ok: false, reason: 'error', error: (err as Error).message };
@@ -71,8 +84,16 @@ export async function bookViviMeeting(
 }
 
 /** Texto que se agrega a la respuesta de Vivi al confirmar */
-export function meetingConfirmation(slot: Slot, meetUrl: string | null): string {
-  return `📅 ${slot.label} (hora del centro, ${MEETING_MINUTES} min)` + (meetUrl ? `\nLink de Google Meet: ${meetUrl}` : '');
+export function meetingConfirmation(slot: Slot, meetUrl: string | null, invited: string | null = null): string {
+  return [
+    '¡Listo, quedó agendada! 🙌',
+    '',
+    `Nos vemos el ${slotWhen(slot.start)} (hora del centro) en una videollamada de ${MEETING_MINUTES} min con el equipo de Vivelo.`,
+    ...(meetUrl ? ['', `Link de la llamada: ${meetUrl}`] : []),
+    ...(invited ? ['', `Te mandé la invitación a ${invited} para que la tengas en tu calendario ✉️`] : []),
+    '',
+    'Si necesitas cambiar el horario, escríbeme por aquí.',
+  ].join('\n');
 }
 
 /** Si el horario se ocupo mientras tanto */
