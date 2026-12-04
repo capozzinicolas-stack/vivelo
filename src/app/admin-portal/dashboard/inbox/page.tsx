@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { renderTemplateText } from '@/lib/wa-inbox-utils';
+import { renderTemplateText, templateParamsFor } from '@/lib/wa-inbox-utils';
 import {
   Inbox, Search, Loader2, Send, ArrowLeft, Bot, User, Check, CheckCheck, AlertTriangle, X, Tag,
   StickyNote, PauseCircle, PlayCircle, Lock, FileText, ExternalLink, Archive, ArchiveRestore, PanelRight,
@@ -388,7 +388,7 @@ function Thread({ detail, title, templateMap, approvedTemplates, onBack, onToggl
           const showDay = i === 0 || day !== dayLabel(detail.messages[i - 1].created_at);
           const out = m.direction === 'outbound';
           const t = m.template_name ? templateMap[m.template_name] : undefined;
-          const content = m.kind === 'template' && t ? renderTemplateText(t.body, m.template_params) : m.body;
+          const content = m.kind === 'template' && t ? renderTemplateText(t.body, templateParamsFor(m, t.body)) : m.body;
           return (
             <div key={m.id}>
               {showDay && <div className="my-3 text-center"><span className="rounded-md bg-white/80 px-2 py-0.5 text-[11px] text-zinc-600 shadow-sm dark:bg-zinc-800 dark:text-zinc-300">{day}</span></div>}

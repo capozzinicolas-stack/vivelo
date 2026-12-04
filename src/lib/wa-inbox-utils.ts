@@ -28,3 +28,31 @@ export function templateParamNames(text: string): string[] {
   return out;
 }
 
+
+/**
+ * Parametros de una plantilla a partir del resumen guardado en el historial
+ * ("vivelo_perfil_listo nombre=equipo negocio=Salon Venecia rating=4.3").
+ * Los mensajes viejos no traen template_params; los valores pueden tener espacios.
+ */
+export function parseTemplateSummary(body: string | null | undefined, names: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!body || !names.length) return out;
+  const text = body.replace(/^\[?[\w-]+\]?\s*/, ' ');
+  const re = new RegExp(`\\s(${names.join('|')})=`, 'g');
+  const hits = [...text.matchAll(re)];
+  hits.forEach((h, i) => {
+    const start = h.index! + h[0].length;
+    const end = i + 1 < hits.length ? hits[i + 1].index! : text.length;
+    out[h[1]] = text.slice(start, end).trim();
+  });
+  return out;
+}
+
+/** Parametros de un mensaje de plantilla: los guardados o, si no hay, los del resumen */
+export function templateParamsFor(
+  m: { body?: string | null; template_params?: Record<string, string> | null },
+  templateBody: string,
+): Record<string, string> {
+  if (m.template_params && Object.keys(m.template_params).length) return m.template_params;
+  return parseTemplateSummary(m.body, templateParamNames(templateBody));
+}
