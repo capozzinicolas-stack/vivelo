@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viviGate, buildTranscript, composeReply, leadContext, VIVI_MAX_REPLIES, type ViviEvent } from '@/lib/prospecting/vivi';
+import { viviGate, buildTranscript, composeReply, leadContext, isOrganic, selectHistory, VIVI_MAX_REPLIES, type ViviEvent } from '@/lib/prospecting/vivi';
 
 const ev = (direction: 'inbound' | 'outbound', template_name: string | null, body: string | null): ViviEvent =>
   ({ direction, template_name, body, created_at: '2026-12-03T10:00:00Z' });
@@ -81,5 +81,43 @@ describe('buildTranscript con avisos por plantilla', () => {
   it('traduce el cuerpo [plantilla] a su resumen', () => {
     const t = buildTranscript([{ direction: 'outbound', template_name: 'touch_service_approved', body: '[vivelo_perfil_publicado] "DJ" nombre=Ana servicio=DJ', created_at: '2026-12-01T00:00:00Z' }]);
     expect(t).toContain('VIVELO (automatico): Plantilla: su servicio ya esta publicado');
+  });
+});
+
+describe('historial de Vivi (ultimos 100 y/o 7 dias)', () => {
+  const NOW = new Date('2026-12-04T17:00:00Z');
+  const at = (hoursAgo: number) => ({ created_at: new Date(NOW.getTime() - hoursAgo * 3600_000).toISOString(), h: hoursAgo });
+
+  it('toma los ultimos 100 aunque sean viejos', () => {
+    const events = Array.from({ length: 150 }, (_, i) => at(24 * 30 + i)); // todos de hace mas de 7 dias
+    const out = selectHistory(events, NOW);
+    expect(out).toHaveLength(100);
+    expect(out[out.length - 1].h).toBe(24 * 30); // el mas reciente al final
+  });
+  it('si en 7 dias hay mas de 100, los incluye todos', () => {
+    const events = Array.from({ length: 150 }, (_, i) => at(i)); // 150 dentro de los 7 dias (168 h)
+    expect(selectHistory(events, NOW)).toHaveLength(150);
+  });
+  it('mezcla: 100 ultimos aunque algunos pasen de 7 dias, ordenado de viejo a nuevo', () => {
+    const events = [...Array.from({ length: 30 }, (_, i) => at(i)), ...Array.from({ length: 200 }, (_, i) => at(24 * 10 + i))];
+    const out = selectHistory(events.reverse(), NOW);
+    expect(out).toHaveLength(100);
+    expect(new Date(out[0].created_at) < new Date(out[99].created_at)).toBe(true);
+  });
+  it('el transcript ya no corta en 20 lineas', () => {
+    const events = Array.from({ length: 60 }, (_, i) => ev('inbound', null, `m${i}`));
+    expect(buildTranscript(events).split('\n')).toHaveLength(60);
+  });
+});
+
+describe('contactos organicos', () => {
+  const organic = { business_name: 'Fer', source: 'whatsapp_inbound', subcategory: null, municipality: null, rating: null, status: 'replied', claimed_at: null, vivi_paused_at: null };
+  it('el contexto dice que escribio por su cuenta y no menciona perfil armado', () => {
+    expect(isOrganic(organic)).toBe(true);
+    expect(leadContext(organic)).toMatch(/POR SU CUENTA/);
+  });
+  it('el link de registro se pega a la respuesta', () => {
+    expect(composeReply('Aqui te registras:', 'send_signup_link', 'https://solovivelo.com/register?role=provider'))
+      .toBe('Aqui te registras:\n\nhttps://solovivelo.com/register?role=provider');
   });
 });

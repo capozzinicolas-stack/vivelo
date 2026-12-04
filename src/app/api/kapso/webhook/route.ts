@@ -107,7 +107,7 @@ export async function POST(request: Request) {
         let r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
         if (!r.matched) {
           // No es lead: puede ser un proveedor sin lead o un cliente (reciben avisos por este numero)
-          const other = await handleNonLeadInbound(supabase, { from, text });
+          const other = await handleNonLeadInbound(supabase, { from, text, contactName: p.conversation?.kapso?.contact_name || p.conversation?.contact_name || null });
           console.log('[KapsoWebhook] inbound sin lead', other.action);
           if (other.action === 'retry_as_lead') r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
         }

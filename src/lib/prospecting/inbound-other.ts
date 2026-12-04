@@ -1,3 +1,4 @@
+import { ORGANIC_SOURCE } from './vivi';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoText } from '@/lib/kapso';
 import { alertAdmins } from '@/lib/alerts';
@@ -11,11 +12,11 @@ import { ensureProviderLead } from './touchpoints-runner';
  * avisos de reservas salen por aqui, pueden escribir:
  *  - proveedores sin lead → se les crea su lead y se reprocesa (Vivi contesta)
  *  - clientes → alerta al equipo + una respuesta automatica cada 24 h
- *  - desconocidos → se ignoran (como antes)
+ *  - desconocidos → lead organico (source whatsapp_inbound) y contesta Vivi
  */
 export async function handleNonLeadInbound(
   supabase: SupabaseClient,
-  msg: { from: string; text: string },
+  msg: { from: string; text: string; contactName?: string | null },
   now = new Date()
 ): Promise<{ action: 'retry_as_lead' | 'client' | 'ignored' }> {
   const phone = toMexicoE164(msg.from);
@@ -27,7 +28,11 @@ export async function handleNonLeadInbound(
     .eq('phone', e164ToNational(phone))
     .limit(1)
     .maybeSingle();
-  if (!profile) return { action: 'ignored' };
+  if (!profile) {
+    // Escribio por su cuenta (no es lead ni tiene cuenta): lead organico para que Vivi conteste
+    const lead = await ensureOrganicLead(supabase, phone, msg.contactName);
+    return { action: lead ? 'retry_as_lead' : 'ignored' };
+  }
 
   if (profile.role === 'provider') {
     const lead = await ensureProviderLead(supabase, profile.id);
@@ -61,4 +66,24 @@ export async function handleNonLeadInbound(
     }
   }
   return { action: 'client' };
+}
+
+/** Crea (o reusa) el lead de alguien que escribio por su cuenta al numero de Kapso */
+export async function ensureOrganicLead(supabase: SupabaseClient, phone: string, contactName?: string | null): Promise<{ id: string } | null> {
+  const { data: existing } = await supabase.from('provider_leads').select('id').eq('phone_e164', phone).maybeSingle();
+  if (existing) return existing;
+  const name = (contactName || '').replace(/\s+/g, ' ').trim().slice(0, 120) || `Contacto WhatsApp ${phone.slice(-4)}`;
+  const { data, error } = await supabase.from('provider_leads').insert({
+    business_name: name,
+    phone_e164: phone,
+    source: ORGANIC_SOURCE,
+    status: 'replied',
+    notes: 'Escribio por su cuenta al WhatsApp de Vivelo.',
+  }).select('id').single();
+  if (error) {
+    // Carrera con otro webhook: ya existe
+    const { data: again } = await supabase.from('provider_leads').select('id').eq('phone_e164', phone).maybeSingle();
+    return again ?? null;
+  }
+  return data;
 }

@@ -23,6 +23,8 @@ export const VIVI_DEBOUNCE_MS = 6000;
 
 export interface ViviLead {
   business_name: string;
+  /** 'whatsapp_inbound' = escribio por su cuenta (no lo prospectamos) */
+  source?: string | null;
   subcategory: string | null;
   municipality: string | null;
   rating: number | null;
@@ -60,18 +62,42 @@ export function viviGate(lead: Pick<ViviLead, 'vivi_paused_at'>, repliesSoFar: n
 }
 
 /** Transcripcion legible de los ultimos eventos (mas viejo primero) */
-export function buildTranscript(events: ViviEvent[], max = 20): string {
+/** Contexto de Vivi: los ultimos 100 mensajes y todo lo de los ultimos 7 dias */
+export const VIVI_HISTORY_MESSAGES = 100;
+export const VIVI_HISTORY_DAYS = 7;
+/** Tope duro para no mandar conversaciones enormes al modelo */
+export const VIVI_HISTORY_HARD_CAP = 300;
+
+/** Recorta el historial (mas viejo primero): ultimos 100 ∪ ultimos 7 dias */
+export function selectHistory<T extends { created_at: string }>(events: T[], now = new Date()): T[] {
+  const sorted = [...events].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const since = now.getTime() - VIVI_HISTORY_DAYS * 24 * 60 * 60 * 1000;
+  const firstRecent = sorted.findIndex(e => new Date(e.created_at).getTime() >= since);
+  const fromDays = firstRecent === -1 ? sorted.length : firstRecent;
+  const start = Math.min(fromDays, Math.max(0, sorted.length - VIVI_HISTORY_MESSAGES));
+  return sorted.slice(Math.max(start, sorted.length - VIVI_HISTORY_HARD_CAP));
+}
+
+const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** "4 dic 15:20" en hora de CDMX (UTC-6) */
+function stamp(iso: string): string {
+  const d = new Date(new Date(iso).getTime() - 6 * 60 * 60 * 1000);
+  return `${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]} ${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+export function buildTranscript(events: ViviEvent[], max = VIVI_HISTORY_HARD_CAP): string {
   return events
     .slice(-max)
     .map(e => {
-      if (e.direction === 'inbound') return `PROVEEDOR: ${e.body ?? ''}`;
-      if (e.template_name === 'vivi' || e.template_name?.startsWith('recovery_')) return `VIVI: ${e.body ?? ''}`;
-      if (e.template_name === 'admin_reply') return `EQUIPO VIVELO (persona): ${e.body ?? ''}`;
+      const t = e.created_at ? `[${stamp(e.created_at)}] ` : '';
+      if (e.direction === 'inbound') return `${t}PROVEEDOR: ${e.body ?? ''}`;
+      if (e.template_name === 'vivi' || e.template_name?.startsWith('recovery_')) return `${t}VIVI: ${e.body ?? ''}`;
+      if (e.template_name === 'admin_reply') return `${t}EQUIPO VIVELO (persona): ${e.body ?? ''}`;
       // Avisos enviados por plantilla: el cuerpo empieza con [nombre_de_plantilla]
       const sentTemplate = e.body?.match(/^\[(\w+)\]/)?.[1];
       const gist = (e.template_name && TEMPLATE_GIST[e.template_name])
         || (sentTemplate && TEMPLATE_GIST[sentTemplate]) || e.body || 'Mensaje de Vivelo';
-      return `VIVELO (automatico): ${gist}`;
+      return `${t}VIVELO (automatico): ${gist}`;
     })
     .join('\n');
 }
@@ -82,7 +108,17 @@ export function hasAccount(lead: Pick<ViviLead, 'claimed_at' | 'status'>): boole
   return !!lead.claimed_at || ACCOUNT_STATUSES.includes(lead.status);
 }
 
+export const ORGANIC_SOURCE = 'whatsapp_inbound';
+export const isOrganic = (lead: Pick<ViviLead, 'source'>) => lead.source === ORGANIC_SOURCE;
+
 export function leadContext(lead: ViviLead): string {
+  if (isOrganic(lead)) {
+    return [
+      'Como llego: ESCRIBIO POR SU CUENTA al WhatsApp de Vivelo. No lo contactamos nosotros y NO le armamos perfil.',
+      `Nombre en WhatsApp: ${lead.business_name}`,
+      `Ya tiene cuenta de proveedor en Vivelo: ${hasAccount(lead) ? 'si' : 'no'}`,
+    ].join('\n');
+  }
   return [
     `Negocio: ${lead.business_name}`,
     `Giro: ${servicePhrase(lead.subcategory)}`,
@@ -92,12 +128,12 @@ export function leadContext(lead: ViviLead): string {
   ].join('\n');
 }
 
-export type ViviAction = 'none' | 'send_claim_link' | 'handoff' | 'book_meeting';
+export type ViviAction = 'none' | 'send_claim_link' | 'send_signup_link' | 'handoff' | 'book_meeting';
 
 /** Texto final: la respuesta de Vivi + el link (si aplica), pegado por codigo */
 export function composeReply(reply: string, action: ViviAction, link: string | null): string {
   const text = reply.trim();
-  if (action === 'send_claim_link' && link) return `${text}\n\n${link}`;
+  if ((action === 'send_claim_link' || action === 'send_signup_link') && link) return `${text}\n\n${link}`;
   return text;
 }
 
@@ -126,9 +162,15 @@ Acciones:
 - "send_claim_link": cuando muestre interes, pregunte como registrarse o pida el link, y aun no tiene cuenta de proveedor. No lo mandes si ya se lo mandaste en los ultimos mensajes, salvo que lo pida.
 - "handoff": si tiene una queja, pregunta algo que no esta arriba, es un cliente buscando contratar (no un proveedor), o pide hablar con una persona y no hay horarios en la agenda. Tu reply avisa que alguien del equipo le escribe pronto.
 - "book_meeting": cuando elige uno de los horarios de la agenda para su junta (ver abajo).
+- "send_signup_link": solo con contactos que escribieron por su cuenta y quieren vender en Vivelo (ver abajo).
 - "none": en cualquier otro caso.
 - Si dice que ahora no o que le escribamos despues, agradece en una frase y despidete (action "none"). Si dice cuando (en unas semanas, el proximo mes, en enero), dile que le escribes por esas fechas.
 - Si dice que ahorita no puede porque esta en un evento, trabajando u ocupado, deseale que le vaya muy bien y dile que le escribes mas tarde con calma (action "none"; no mandes el link ahora).
+
+Si "Como llego" dice que escribio por su cuenta (contacto organico):
+- No digas que lo invitamos ni que ya le armamos un perfil. Saluda, presentate y averigua con una pregunta que busca.
+- Si es un negocio de eventos que quiere vender en Vivelo: explica brevemente como funciona y, cuando muestre interes, usa action "send_signup_link" (el sistema pega el link para registrarse como proveedor). Nunca uses "send_claim_link" con contactos organicos.
+- Si es un cliente que quiere contratar un servicio para su evento, o no queda claro despues de preguntar, usa "handoff".
 
 Juntas con el equipo (solo si en los datos hay "Horarios que puedes ofrecer"):
 - Ofrece una videollamada de 30 min por Google Meet con el equipo de Vivelo cuando: pida hablar con una persona, una llamada o una junta; o se atore (varias dudas sin resolver, no logra reclamar o publicar su perfil). Propon 2 o 3 horarios de la lista, escritos tal cual (dia y hora, hora del centro), y preguntale cual le acomoda (action "none").
@@ -146,7 +188,7 @@ Si ya tiene cuenta de proveedor (reclamo su perfil o se registro por su cuenta):
 
 const ViviOutputSchema = z.object({
   reply: z.string().describe('Mensaje de WhatsApp para el proveedor, 1-3 oraciones, sin URLs'),
-  action: z.enum(['none', 'send_claim_link', 'handoff', 'book_meeting']),
+  action: z.enum(['none', 'send_claim_link', 'send_signup_link', 'handoff', 'book_meeting']),
   handoff_reason: z.string().describe('Si action es handoff, por que en una frase; si no, cadena vacia'),
   meeting_start: z.string().describe('Si action es book_meeting, el valor ISO exacto del horario elegido de la agenda; si no, cadena vacia'),
   attendee_email: z.string().describe('Si action es book_meeting, el correo del proveedor para la invitacion; cadena vacia si no lo dio'),
