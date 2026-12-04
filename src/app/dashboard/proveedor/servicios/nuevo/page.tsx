@@ -189,6 +189,12 @@ export default function NuevoServicioPage() {
         await setServiceTags(created.id, selectedTags);
       }
       notifyAdminsOfNewService(title).catch(() => {});
+      if (created?.id) {
+        // Gracias + evaluacion por WhatsApp si aplica (no bloquea)
+        fetch(`/api/provider/services/${created.id}/submitted`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'created' }),
+        }).catch(() => {});
+      }
       toast({ title: 'Servicio enviado a revision', description: `"${title}" sera revisado por un administrador antes de publicarse.` });
       router.push('/dashboard/proveedor/servicios');
     } catch (err: unknown) {
