@@ -5,7 +5,7 @@ import { claimUrl } from './claims';
 import { logEvent } from './outreach-runner';
 import { outreachSendEnabled } from './outreach';
 import {
-  recoveryDue, recoveryText, recoveryTemplate, recoveryFamilyOf, recoveryTemplatesEnabled,
+  recoveryDue, recoveryText, recoveryTemplate, recoveryFamilyOf, recoveryTemplatesEnabled, isAutoReply,
   RECOVERY_TEXT_EVENT, type RecoveryLead, type RecoveryContext, type RecoveryDecision,
 } from './recovery';
 
@@ -37,7 +37,9 @@ function siteUrl(): string {
 }
 
 /** Arma el contexto de cada lead a partir de sus mensajes salientes */
-export function buildRecoveryContext(events: OutEvent[], service: RecoveryContext['service'], hasActiveService: boolean): RecoveryContext {
+export function buildRecoveryContext(
+  events: OutEvent[], service: RecoveryContext['service'], hasActiveService: boolean, inboundTexts: (string | null)[] = []
+): RecoveryContext {
   const ok = events.filter(e => e.status !== 'failed').sort((a, b) => a.created_at.localeCompare(b.created_at));
   const touches = ok.flatMap(e => {
     const family = recoveryFamilyOf(e.template_name);
@@ -48,6 +50,7 @@ export function buildRecoveryContext(events: OutEvent[], service: RecoveryContex
     touches,
     lastOutboundAt: ok.length ? ok[ok.length - 1].created_at : null,
     linkSentAt: withLink.length ? withLink[withLink.length - 1].created_at : null,
+    onlyAutoReplies: inboundTexts.length > 0 && inboundTexts.every(isAutoReply),
     service,
     hasActiveService,
   };
@@ -80,8 +83,8 @@ export async function processRecovery(supabase: SupabaseClient, capRemaining: nu
   const serviceIds = leads.map(l => l.claimed_service_id).filter((x): x is string => !!x);
   const profileIds = leads.map(l => l.profile_id).filter((x): x is string => !!x);
   const [evRes, svcRes, activeRes] = await Promise.all([
-    supabase.from('lead_outreach_events').select('lead_id, template_name, body, status, created_at')
-      .in('lead_id', ids).eq('direction', 'outbound'),
+    supabase.from('lead_outreach_events').select('lead_id, direction, template_name, body, status, created_at')
+      .in('lead_id', ids),
     serviceIds.length
       ? supabase.from('services').select('id, status, images').in('id', serviceIds)
       : Promise.resolve({ data: [] as { id: string; status: string; images: string[] | null }[] }),
@@ -89,7 +92,9 @@ export async function processRecovery(supabase: SupabaseClient, capRemaining: nu
       ? supabase.from('services').select('provider_id').in('provider_id', profileIds).eq('status', 'active')
       : Promise.resolve({ data: [] as { provider_id: string }[] }),
   ]);
-  const events = (evRes.data || []) as OutEvent[];
+  const allEvents = (evRes.data || []) as (OutEvent & { direction: string })[];
+  const events = allEvents.filter(e => e.direction === 'outbound');
+  const inbound = allEvents.filter(e => e.direction === 'inbound');
   const services = new Map((svcRes.data || []).map(s => [s.id, s]));
   const active = new Set((activeRes.data || []).map(s => s.provider_id));
 
@@ -101,6 +106,7 @@ export async function processRecovery(supabase: SupabaseClient, capRemaining: nu
       events.filter(e => e.lead_id === lead.id),
       svc ? { status: svc.status, hasImages: (svc.images?.length ?? 0) > 0 } : null,
       !!lead.profile_id && active.has(lead.profile_id),
+      inbound.filter(e => e.lead_id === lead.id).map(e => e.body),
     );
     const d = recoveryDue(lead, ctx, now);
     if (!d) continue;
