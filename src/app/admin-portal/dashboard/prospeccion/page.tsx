@@ -391,6 +391,7 @@ export default function AdminProspeccionPage() {
                         <TableCell className="max-w-[240px]">
                           <div className="font-medium truncate" title={lead.business_name}>{lead.business_name}</div>
                           <div className="flex gap-2 text-xs text-muted-foreground">
+                            {lead.source === 'self_signup' && <span className="rounded bg-sky-50 px-1.5 text-sky-700">Se registro solo</span>}
                             {lead.website && <a href={lead.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:underline"><ExternalLink className="h-3 w-3" />web</a>}
                             {lead.instagram && <a href={`https://instagram.com/${lead.instagram}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:underline"><Instagram className="h-3 w-3" />{lead.instagram}</a>}
                           </div>
@@ -531,6 +532,7 @@ export default function AdminProspeccionPage() {
                 <div key={e.id} className={`rounded-lg p-2 text-sm ${e.direction === 'inbound' ? 'bg-muted mr-8' : e.template_name === 'vivi' ? 'bg-violet-50 ml-8' : isRecoveryEvent(e.template_name) ? 'bg-amber-50 ml-8' : 'bg-emerald-50 ml-8'}`}>
                   {e.template_name === 'vivi' && <div className="mb-0.5 text-[11px] font-medium text-violet-700">Vivi (IA)</div>}
                   {e.direction === 'outbound' && isRecoveryEvent(e.template_name) && <div className="mb-0.5 text-[11px] font-medium text-amber-700">Recordatorio automatico</div>}
+                  {e.direction === 'outbound' && e.template_name?.startsWith('touch_') && <div className="mb-0.5 text-[11px] font-medium text-emerald-700">Aviso automatico</div>}
                   <div className="whitespace-pre-wrap break-words">{e.body || e.template_name}</div>
                   <div className="mt-1 text-[11px] text-muted-foreground">
                     {new Date(e.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}

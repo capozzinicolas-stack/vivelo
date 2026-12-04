@@ -50,7 +50,11 @@ describe('leadContext', () => {
   it('incluye giro y si ya reclamo', () => {
     const c = leadContext({ business_name: 'Tacos Don Pepe', subcategory: 'TAQUIZA', municipality: 'Coyoacán', rating: 4.7, status: 'replied', claimed_at: null, vivi_paused_at: null });
     expect(c).toContain('Giro: taquizas');
-    expect(c).toContain('Ya reclamo su perfil en Vivelo: no');
+    expect(c).toContain('Ya tiene cuenta de proveedor en Vivelo: no');
+  });
+  it('marca a quien se registro solo', () => {
+    const c = leadContext({ business_name: 'Foto Ana', subcategory: null, municipality: null, rating: null, status: 'registered', claimed_at: null, vivi_paused_at: null });
+    expect(c).toContain('si (se registro por su cuenta)');
   });
 });
 
@@ -70,5 +74,12 @@ describe('revertFailedStep', () => {
     const r = revertFailedStep({ status: 'contacted', touch_count: 1 }, 1, now, FAILED_STEP_MAX_ATTEMPTS);
     expect(r.next_action_at).toBeNull();
     expect(r).toMatchObject({ outreach_approved_at: null });
+  });
+});
+
+describe('buildTranscript con avisos por plantilla', () => {
+  it('traduce el cuerpo [plantilla] a su resumen', () => {
+    const t = buildTranscript([{ direction: 'outbound', template_name: 'touch_service_approved', body: '[vivelo_perfil_publicado] "DJ" nombre=Ana servicio=DJ', created_at: '2026-12-01T00:00:00Z' }]);
+    expect(t).toContain('VIVELO (automatico): Plantilla: su servicio ya esta publicado');
   });
 });

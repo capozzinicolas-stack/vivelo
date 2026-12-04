@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { servicePhrase } from './outreach';
+import { TOUCH_TEMPLATE_GIST } from './service-feedback';
 
 /**
  * Vivi para proveedores: contesta por WhatsApp a los leads de prospeccion
@@ -46,6 +47,7 @@ const TEMPLATE_GIST: Record<string, string> = {
   opt_out_ack: 'Confirmamos que no le volveremos a escribir.',
   vivelo_perfil_pendiente: 'Recordatorio: su perfil sigue guardado y le ofrecimos reenviarle el link o ayudarle si se atoro.',
   vivelo_servicio_incompleto: 'Recordatorio: ya reclamo su perfil y le falta completar su servicio (fotos o ajustes) para aprobarlo.',
+  ...TOUCH_TEMPLATE_GIST,
 };
 
 export type ViviGate = 'reply' | 'paused' | 'limit';
@@ -63,10 +65,19 @@ export function buildTranscript(events: ViviEvent[], max = 20): string {
     .map(e => {
       if (e.direction === 'inbound') return `PROVEEDOR: ${e.body ?? ''}`;
       if (e.template_name === 'vivi' || e.template_name?.startsWith('recovery_')) return `VIVI: ${e.body ?? ''}`;
-      const gist = (e.template_name && TEMPLATE_GIST[e.template_name]) || e.body || 'Mensaje de Vivelo';
+      // Avisos enviados por plantilla: el cuerpo empieza con [nombre_de_plantilla]
+      const sentTemplate = e.body?.match(/^\[(\w+)\]/)?.[1];
+      const gist = (e.template_name && TEMPLATE_GIST[e.template_name])
+        || (sentTemplate && TEMPLATE_GIST[sentTemplate]) || e.body || 'Mensaje de Vivelo';
       return `VIVELO (automatico): ${gist}`;
     })
     .join('\n');
+}
+
+const ACCOUNT_STATUSES = ['registered', 'service_published', 'first_sale'];
+
+export function hasAccount(lead: Pick<ViviLead, 'claimed_at' | 'status'>): boolean {
+  return !!lead.claimed_at || ACCOUNT_STATUSES.includes(lead.status);
 }
 
 export function leadContext(lead: ViviLead): string {
@@ -75,7 +86,7 @@ export function leadContext(lead: ViviLead): string {
     `Giro: ${servicePhrase(lead.subcategory)}`,
     `Zona: ${lead.municipality || 'sin dato'}`,
     `Rating en Google: ${lead.rating ?? 'sin dato'}`,
-    `Ya reclamo su perfil en Vivelo: ${lead.claimed_at ? 'si' : 'no'}`,
+    `Ya tiene cuenta de proveedor en Vivelo: ${hasAccount(lead) ? (lead.claimed_at ? 'si (reclamo su perfil)' : 'si (se registro por su cuenta)') : 'no'}`,
   ].join('\n');
 }
 
@@ -110,12 +121,12 @@ Estilo:
 - Si el mensaje no tiene que ver con Vivelo, contesta breve y regresa al tema.
 
 Acciones:
-- "send_claim_link": cuando muestre interes, pregunte como registrarse o pida el link, y aun no reclama su perfil. No lo mandes si ya se lo mandaste en los ultimos mensajes, salvo que lo pida.
+- "send_claim_link": cuando muestre interes, pregunte como registrarse o pida el link, y aun no tiene cuenta de proveedor. No lo mandes si ya se lo mandaste en los ultimos mensajes, salvo que lo pida.
 - "handoff": si pide hablar con una persona, tiene una queja, pregunta algo que no esta arriba, o es un cliente buscando contratar (no un proveedor). Tu reply avisa que alguien del equipo le escribe pronto.
 - "none": en cualquier otro caso.
 - Si dice que ahora no o que le escribamos despues, agradece en una frase y despidete (action "none").
 
-Si ya reclamo su perfil:
+Si ya tiene cuenta de proveedor (reclamo su perfil o se registro por su cuenta):
 - No le mandes el link de reclamo. Ayudale a completar su servicio desde su panel de proveedor (fotos de sus eventos, descripcion de que incluye, horas incluidas, extras, zonas, politica de cancelacion) para que el equipo lo apruebe.
 - Si quiere mandar fotos por WhatsApp o pide que alguien le suba algo, pasa a humano (action "handoff").`;
 

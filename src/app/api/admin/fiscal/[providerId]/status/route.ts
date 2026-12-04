@@ -1,9 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { requireAdminLevel, isAuthError } from '@/lib/auth/api-auth';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { validateBody, UpdateFiscalStatusSchema } from '@/lib/validations/api-schemas';
 import { logAdminAction } from '@/lib/audit';
 import { getClientIp } from '@/lib/rate-limit';
+import { sendProviderTouch } from '@/lib/prospecting/touchpoints-runner';
+
+export const maxDuration = 30;
 
 interface RouteParams {
   params: Promise<{ providerId: string }>;
@@ -94,6 +97,14 @@ export async function PATCH(request: Request, props: RouteParams) {
     }
   } catch (waErr) {
     console.error('[Fiscal Admin] WhatsApp notification failed:', waErr);
+  }
+
+  if (body.fiscal_status === 'approved' || body.fiscal_status === 'rejected') {
+    const kind = body.fiscal_status === 'approved' ? 'fiscal_approved' : 'fiscal_rejected';
+    after(async () => {
+      const r = await sendProviderTouch(createAdminSupabaseClient(), { profileId: providerId, kind, notes: body.admin_notes ?? null });
+      console.log('[Touchpoint]', kind, providerId, r.reason);
+    });
   }
 
   return NextResponse.json({ data });

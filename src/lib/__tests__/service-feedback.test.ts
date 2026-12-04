@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateService, touchMessage, touchWindowOpen, MAX_TIPS, type FeedbackService } from '@/lib/prospecting/service-feedback';
+import { evaluateService, touchMessage, touchTemplate, pendingSummary, touchWindowOpen, MAX_TIPS, type FeedbackService } from '@/lib/prospecting/service-feedback';
 
 const complete: FeedbackService = {
   title: 'DJ para fiestas - EVO DJ',
@@ -56,5 +56,64 @@ describe('touchWindowOpen', () => {
     expect(touchWindowOpen('2026-12-03T14:00:00Z', now)).toBe(true);
     expect(touchWindowOpen('2026-12-03T12:30:00Z', now)).toBe(false);
     expect(touchWindowOpen(null, now)).toBe(false);
+  });
+});
+
+const paymentsUrl = 'https://solovivelo.com/dashboard/proveedor/datos-fiscales';
+
+describe('touchMessage: avisos del equipo', () => {
+  it('aprobado sin datos bancarios pide la CLABE', () => {
+    const t = touchMessage({ kind: 'approved', providerName: 'Ana Ruiz', businessName: null, service: complete, panelUrl, paymentsUrl, paymentsReady: false });
+    expect(t).toContain('¡Buenas noticias, Ana! 🎉 Tu servicio "DJ para fiestas - EVO DJ" ya está publicado');
+    expect(t).toContain(paymentsUrl);
+  });
+  it('aprobado con banco verificado no pide nada', () => {
+    const t = touchMessage({ kind: 'approved', providerName: null, businessName: null, service: complete, panelUrl, paymentsUrl, paymentsReady: true });
+    expect(t).toContain('lista para recibir pagos');
+    expect(t).not.toContain(paymentsUrl);
+  });
+  it('ajustes incluye las notas del admin', () => {
+    const t = touchMessage({ kind: 'needs_revision', providerName: 'Ana', businessName: null, service: complete, panelUrl, notes: 'Sube fotos reales' });
+    expect(t).toContain('Sube fotos reales');
+    expect(t).toContain(panelUrl);
+  });
+  it('banco rechazado da el motivo y donde corregir', () => {
+    const t = touchMessage({ kind: 'banking_rejected', providerName: 'Ana', businessName: null, panelUrl, paymentsUrl, notes: 'La CLABE no coincide' });
+    expect(t).toContain('no pudimos validar tus datos bancarios: La CLABE no coincide');
+    expect(t).toContain(paymentsUrl);
+  });
+  it('resena nueva con estrellas', () => {
+    const t = touchMessage({ kind: 'new_review', providerName: 'Ana', businessName: null, service: complete, panelUrl, rating: 5 });
+    expect(t).toContain('reseña nueva de 5 ★, Ana!');
+  });
+});
+
+describe('touchTemplate', () => {
+  it('servicio nuevo: plantilla con pendientes en una linea', () => {
+    const tpl = touchTemplate({ kind: 'created', providerName: 'Ana Ruiz', businessName: null, service: { ...complete, images: [], extrasCount: 0 }, panelUrl })!;
+    expect(tpl.name).toBe('vivelo_servicio_recibido');
+    expect(tpl.params).toEqual([
+      { name: 'nombre', value: 'Ana' },
+      { name: 'servicio', value: 'DJ para fiestas - EVO DJ' },
+      { name: 'pendientes', value: 'agregar fotos de tus eventos y agregar extras' },
+    ]);
+  });
+  it('aprobado usa vivelo_perfil_publicado; sin nombre usa "equipo"', () => {
+    const tpl = touchTemplate({ kind: 'approved', providerName: null, businessName: null, service: complete, panelUrl })!;
+    expect(tpl.name).toBe('vivelo_perfil_publicado');
+    expect(tpl.params[0]).toEqual({ name: 'nombre', value: 'equipo' });
+  });
+  it('rechazo de datos: motivo sin saltos de linea', () => {
+    const tpl = touchTemplate({ kind: 'fiscal_rejected', providerName: 'Ana', businessName: null, panelUrl, notes: 'RFC\ninvalido' })!;
+    expect(tpl.name).toBe('vivelo_datos_rechazados');
+    expect(tpl.params.find(p => p.name === 'motivo')?.value).toBe('RFC invalido');
+    expect(tpl.params.find(p => p.name === 'datos')?.value).toBe('datos fiscales');
+  });
+  it('reclamo y reenvio no tienen plantilla', () => {
+    expect(touchTemplate({ kind: 'claimed', providerName: null, businessName: null, service: complete, panelUrl })).toBeNull();
+    expect(touchTemplate({ kind: 'resubmitted', providerName: null, businessName: null, service: complete, panelUrl })).toBeNull();
+  });
+  it('pendingSummary de un servicio completo', () => {
+    expect(pendingSummary(complete)).toBe('ninguno, tu servicio se ve completo');
   });
 });

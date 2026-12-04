@@ -1,7 +1,10 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { requireRole, requireAdminLevel, isAuthError } from '@/lib/auth/api-auth';
 import { validateBody, AdminCreateReviewSchema, ModerateReviewSchema } from '@/lib/validations/api-schemas';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { sendProviderTouch } from '@/lib/prospecting/touchpoints-runner';
+
+export const maxDuration = 30;
 
 export async function GET(request: Request) {
   const auth = await requireRole(['admin']);
@@ -113,6 +116,19 @@ export async function PATCH(request: Request) {
   if (updateError) {
     console.error('[AdminReviews] Error updating review:', updateError);
     return NextResponse.json({ error: 'Error al moderar la review' }, { status: 500 });
+  }
+
+  // Avisar al proveedor de la resena nueva (solo resenas reales, no las que carga el admin)
+  if (newStatus === 'approved' && review?.service_id && !review.created_by_admin) {
+    after(async () => {
+      const admin = createAdminSupabaseClient();
+      const { data: service } = await admin.from('services').select('provider_id').eq('id', review.service_id).maybeSingle();
+      if (!service?.provider_id) return;
+      const r = await sendProviderTouch(admin, {
+        profileId: service.provider_id, serviceId: review.service_id, kind: 'new_review', rating: review.rating ?? null,
+      });
+      console.log('[Touchpoint] new_review', review.id, r.reason);
+    });
   }
 
   return NextResponse.json({ success: true, review });
