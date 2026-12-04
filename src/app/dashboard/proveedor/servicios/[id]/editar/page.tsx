@@ -171,6 +171,9 @@ export default function EditarServicioPage() {
       await setServiceTags(id, selectedTags);
       if (serviceStatus === 'needs_revision') {
         await resubmitServiceForReview(id, title);
+        fetch(`/api/provider/services/${id}/submitted`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'resubmitted' }),
+        }).catch(() => {});
         toast({ title: 'Servicio reenviado a revision', description: 'Un admin revisara tus cambios.' });
       } else {
         toast({ title: 'Servicio actualizado!' });

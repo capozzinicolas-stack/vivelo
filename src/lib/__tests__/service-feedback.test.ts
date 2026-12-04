@@ -1,0 +1,60 @@
+import { describe, it, expect } from 'vitest';
+import { evaluateService, touchMessage, touchWindowOpen, MAX_TIPS, type FeedbackService } from '@/lib/prospecting/service-feedback';
+
+const complete: FeedbackService = {
+  title: 'DJ para fiestas - EVO DJ',
+  description: 'DJ con equipo de audio profesional, iluminación robótica y pista. Incluye montaje, operador y playlist personalizada para tu evento. Atendemos bodas, XV años y fiestas.',
+  price_unit: 'por evento',
+  base_event_hours: 5,
+  images: ['a', 'b', 'c', 'd'],
+  zones: ['Ciudad de México', 'Estado de México'],
+  cancellation_policy_id: 'pol',
+  extrasCount: 2,
+};
+
+const panelUrl = 'https://solovivelo.com/dashboard/proveedor/servicios';
+
+describe('evaluateService', () => {
+  it('servicio completo no tiene pendientes', () => {
+    expect(evaluateService(complete)).toEqual([]);
+  });
+  it('detecta lo que falta, fotos primero', () => {
+    const keys = evaluateService({ ...complete, images: [], description: 'Corta', base_event_hours: null, extrasCount: 0, zones: ['CDMX'], cancellation_policy_id: null }).map(i => i.key);
+    expect(keys).toEqual(['photos', 'description', 'hours', 'extras', 'zones', 'cancellation']);
+  });
+  it('pocas fotos y servicio por hora no pide horas incluidas', () => {
+    const keys = evaluateService({ ...complete, images: ['a'], price_unit: 'por hora', base_event_hours: null }).map(i => i.key);
+    expect(keys).toEqual(['more_photos']);
+  });
+});
+
+describe('touchMessage', () => {
+  it('reclamo: agradece, dice como se activa y da maximo 3 mejoras', () => {
+    const t = touchMessage({ kind: 'claimed', providerName: 'Cristian Salvador', businessName: 'EVO DJ', service: { ...complete, images: [], extrasCount: 0, zones: [], cancellation_policy_id: null }, panelUrl });
+    expect(t).toContain('¡Gracias por reclamar tu perfil de EVO DJ, Cristian!');
+    expect(t).toContain('tu cuenta queda activa');
+    expect(t).toContain('1. Agrega de 4 a 6 fotos');
+    expect(t).toContain(`${MAX_TIPS}. `);
+    expect(t).not.toContain(`${MAX_TIPS + 1}. `);
+    expect(t).toContain(panelUrl);
+  });
+  it('servicio nuevo completo: felicita sin lista', () => {
+    const t = touchMessage({ kind: 'created', providerName: null, businessName: null, service: complete, panelUrl });
+    expect(t).toContain('¡Gracias por registrar tu servicio "DJ para fiestas - EVO DJ"!');
+    expect(t).toContain('se ve muy completo');
+  });
+  it('reenvio: solo agradece', () => {
+    const t = touchMessage({ kind: 'resubmitted', providerName: 'Ana', businessName: null, service: complete, panelUrl });
+    expect(t).toMatch(/^¡Gracias por hacer los ajustes/);
+    expect(t).not.toContain(panelUrl);
+  });
+});
+
+describe('touchWindowOpen', () => {
+  const now = new Date('2026-12-04T12:00:00Z');
+  it('abierta si escribio hace menos de 23 h', () => {
+    expect(touchWindowOpen('2026-12-03T14:00:00Z', now)).toBe(true);
+    expect(touchWindowOpen('2026-12-03T12:30:00Z', now)).toBe(false);
+    expect(touchWindowOpen(null, now)).toBe(false);
+  });
+});

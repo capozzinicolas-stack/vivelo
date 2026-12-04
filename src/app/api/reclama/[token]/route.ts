@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
+import { sendProviderTouch } from '@/lib/prospecting/touchpoints-runner';
 import { requireRole, isAuthError } from '@/lib/auth/api-auth';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { ClaimProfileSchema, validateBody } from '@/lib/validations/api-schemas';
@@ -102,6 +103,13 @@ export async function POST(request: Request, { params }: RouteContext) {
       'Revisalo en Admin → Servicios y, si le falta algo (fotos, descripcion), escribele.',
       'Si se le ofrecio Early Adopter, registralo para respetar el 0% de comision.',
     ]).catch(err => console.error('[Claim] No se pudo enviar la alerta:', err));
+
+    // Gracias por WhatsApp + que le falta para activarse (si la ventana esta abierta)
+    const serviceId = service.id as string;
+    after(async () => {
+      const r = await sendProviderTouch(createAdminSupabaseClient(), { profileId: user.id, serviceId, kind: 'claimed' });
+      console.log('[Claim] WhatsApp de gracias:', r.reason);
+    });
 
     return NextResponse.json({ serviceId: service.id });
   } catch (err) {

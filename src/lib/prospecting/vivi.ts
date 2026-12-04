@@ -113,7 +113,11 @@ Acciones:
 - "send_claim_link": cuando muestre interes, pregunte como registrarse o pida el link, y aun no reclama su perfil. No lo mandes si ya se lo mandaste en los ultimos mensajes, salvo que lo pida.
 - "handoff": si pide hablar con una persona, tiene una queja, pregunta algo que no esta arriba, o es un cliente buscando contratar (no un proveedor). Tu reply avisa que alguien del equipo le escribe pronto.
 - "none": en cualquier otro caso.
-- Si dice que ahora no o que le escribamos despues, agradece en una frase y despidete (action "none").`;
+- Si dice que ahora no o que le escribamos despues, agradece en una frase y despidete (action "none").
+
+Si ya reclamo su perfil:
+- No le mandes el link de reclamo. Ayudale a completar su servicio desde su panel de proveedor (fotos de sus eventos, descripcion de que incluye, horas incluidas, extras, zonas, politica de cancelacion) para que el equipo lo apruebe.
+- Si quiere mandar fotos por WhatsApp o pide que alguien le suba algo, pasa a humano (action "handoff").`;
 
 const ViviOutputSchema = z.object({
   reply: z.string().describe('Mensaje de WhatsApp para el proveedor, 1-3 oraciones, sin URLs'),
