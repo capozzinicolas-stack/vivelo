@@ -33,6 +33,10 @@
       "schedule": "0 16 * * *"
     },
     {
+      "path": "/api/cron/busy-followup",
+      "schedule": "0 15 * * *"
+    },
+    {
       "path": "/api/cron/outreach",
       "schedule": "0 17 * * *"
     }
