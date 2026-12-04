@@ -13,8 +13,9 @@ const Schema = z.object({ kind: z.enum(['created', 'resubmitted']) });
  * POST /api/provider/services/[id]/submitted { kind }
  *
  * Lo llama el panel del proveedor despues de crear un servicio o reenviarlo a
- * revision. Si el proveedor vino de prospeccion y su ventana de WhatsApp esta
- * abierta, le mandamos gracias + evaluacion de mejoras. Responde de inmediato.
+ * revision. Le mandamos gracias + evaluacion de mejoras por WhatsApp: texto si
+ * su ventana esta abierta, plantilla si no (si se registro solo, se le crea su
+ * lead para que reciba los avisos). Responde de inmediato.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireRole(['provider']);

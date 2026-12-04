@@ -77,9 +77,16 @@ export default function AdminProveedoresPage() {
     return calculateWeightedAvgCommission(allServices, categoryRates);
   }, [providers, categoryRates]);
 
+  // WhatsApp al proveedor (no bloquea; el servidor lee el estado guardado)
+  const notifyBanking = (providerId: string) => {
+    fetch(`/api/admin/providers/${providerId}/banking-notify`, { method: 'POST' })
+      .catch(err => console.error('[Banking] Aviso por WhatsApp fallo:', err));
+  };
+
   const handleApproveBanking = async (p: Profile) => {
     try {
       await updateBankingStatus(p.id, 'verified' as BankingStatus);
+      notifyBanking(p.id);
       await createNotification({
         recipient_id: p.id,
         type: 'system',
@@ -102,6 +109,7 @@ export default function AdminProveedoresPage() {
     }
     try {
       await updateBankingStatus(p.id, 'rejected' as BankingStatus, reason);
+      notifyBanking(p.id);
       await createNotification({
         recipient_id: p.id,
         type: 'system',

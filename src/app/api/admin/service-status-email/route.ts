@@ -1,8 +1,11 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { requireAdminLevel, isAuthError } from '@/lib/auth/api-auth';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { sendServiceStatusEmail } from '@/lib/email';
+import { sendProviderTouch } from '@/lib/prospecting/touchpoints-runner';
+
+export const maxDuration = 30;
 
 const schema = z.object({
   providerId: z.string().uuid(),
@@ -55,6 +58,16 @@ export async function POST(request: Request) {
       }
     } catch (waErr) {
       console.error('[Admin ServiceStatusEmail] WhatsApp notification failed:', waErr);
+    }
+
+    // WhatsApp por el numero de Kapso (texto si su ventana esta abierta, plantilla si no)
+    if (serviceId && status !== 'rejected') {
+      after(async () => {
+        const r = await sendProviderTouch(createAdminSupabaseClient(), {
+          profileId: providerId, serviceId, kind: status, notes: notes ?? null,
+        });
+        console.log('[Touchpoint]', status, serviceId, r.reason);
+      });
     }
 
     return NextResponse.json({ success: true });

@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { alertAdmins } from '@/lib/alerts';
 import { toMexicoE164 } from './normalize';
-import { viviGate, composeReply, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent } from './vivi';
+import { viviGate, composeReply, hasAccount, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent } from './vivi';
 import { ensureClaimToken, claimUrl } from './claims';
 import { RECOVERY_TEMPLATES } from './recovery';
 import {
@@ -283,12 +283,12 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
   } else {
     // Sin IA: solo el link de reclamo, una vez
     const alreadySent = (events || []).some(e => e.template_name === 'claim_link' || e.template_name === 'vivi');
-    if (alreadySent || lead.claimed_at) return { replied: false, reason: 'no_ai' };
+    if (alreadySent || hasAccount(lead)) return { replied: false, reason: 'no_ai' };
     out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '' };
   }
 
   let link: string | null = null;
-  if (out.action === 'send_claim_link' && !lead.claimed_at) {
+  if (out.action === 'send_claim_link' && !hasAccount(lead)) {
     const token = await ensureClaimToken(supabase, lead.id);
     link = token ? claimUrl(token) : null;
   }
