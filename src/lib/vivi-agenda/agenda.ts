@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { agendaBusy, createAgendaMeeting } from './google';
+import { servicePhrase } from '@/lib/prospecting/outreach';
 import { freeSlots, offerSlots, pickValidSlot, slotLabel, slotWhen, MEETING_MINUTES, type BusyRange, type Slot } from './slots';
 
 /** Lo que Vivi sabe de la agenda en cada respuesta */
@@ -47,28 +48,73 @@ export type BookResult =
   | { ok: true; slot: Slot; meetUrl: string | null; invited: string | null }
   | { ok: false; reason: 'taken' | 'error'; error?: string };
 
+export interface MeetingLead {
+  id: string;
+  business_name: string;
+  phone_e164: string;
+  subcategory?: string | null;
+  municipality?: string | null;
+}
+
+export interface MeetingInfo {
+  attendeeEmail?: string | null;
+  /** Nombre de la persona, si lo dijo en la conversacion */
+  contactName?: string | null;
+  /** Motivo de la junta en 1-2 oraciones neutras (lo escribe Vivi) */
+  reason?: string | null;
+}
+
+const clean = (s: string | null | undefined, max: number) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** Titulo del evento (lo ven el proveedor y el equipo) */
+export function meetingTitle(lead: Pick<MeetingLead, 'business_name'>): string {
+  return `Vivelo × ${clean(lead.business_name, 80)} · videollamada`;
+}
+
+/**
+ * Notas del evento. Las ve tambien el proveedor (es invitado), asi que solo
+ * lleva informacion util para ambos: nada interno del equipo.
+ */
+export function meetingDescription(lead: MeetingLead, info: MeetingInfo): string {
+  const giro = servicePhrase(lead.subcategory ?? null);
+  const zona = clean(lead.municipality, 60);
+  const contact = clean(info.contactName, 60);
+  const reason = clean(info.reason, 400)
+    || `Resolver dudas sobre cómo publicar ${clean(lead.business_name, 80)} en Vivelo y los siguientes pasos.`;
+  return [
+    `Videollamada de ${MEETING_MINUTES} min entre ${clean(lead.business_name, 80)} y el equipo de Vivelo.`,
+    '',
+    `Empresa: ${clean(lead.business_name, 80)}`,
+    ...(contact ? [`Contacto: ${contact}`] : []),
+    `Giro: ${giro}${zona ? ` · ${zona}` : ''}`,
+    `WhatsApp: ${lead.phone_e164}`,
+    ...(info.attendeeEmail ? [`Correo: ${info.attendeeEmail}`] : []),
+    '',
+    `Motivo: ${reason}`,
+    '',
+    'Sobre Vivelo: marketplace de servicios para eventos en CDMX y Estado de México. Los proveedores publican su perfil gratis y solo pagan comisión cuando venden.',
+    '',
+    'Agendada por Vivi (asistente de Vivelo) por WhatsApp. El link de Google Meet está en este evento.',
+  ].join('\n');
+}
+
 export async function bookViviMeeting(
   supabase: SupabaseClient,
-  lead: { id: string; business_name: string; phone_e164: string },
+  lead: MeetingLead,
   startIso: string,
   agenda: ViviAgenda,
-  attendeeEmail: string | null = null,
+  info: MeetingInfo = {},
   now = new Date(),
 ): Promise<BookResult> {
+  const attendeeEmail = info.attendeeEmail ?? null;
   const slot = pickValidSlot(startIso, now, agenda.busy);
   if (!slot) return { ok: false, reason: 'taken' };
   try {
     const { eventId, meetUrl } = await createAgendaMeeting(supabase, {
       start: slot.start,
       end: slot.end,
-      summary: `Vivelo · ${lead.business_name}`,
-      description: [
-        `Junta de ${MEETING_MINUTES} min agendada por Vivi por WhatsApp.`,
-        `Proveedor: ${lead.business_name}`,
-        `WhatsApp: ${lead.phone_e164}`,
-        ...(attendeeEmail ? [`Correo: ${attendeeEmail}`] : []),
-        'Conversacion: admin.solovivelo.com/dashboard/inbox',
-      ].join('\n'),
+      summary: meetingTitle(lead),
+      description: meetingDescription(lead, info),
       requestId: randomUUID(),
       attendeeEmail,
     });
