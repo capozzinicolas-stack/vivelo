@@ -318,7 +318,7 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
   // Llego otro mensaje mientras se redactaba: lo contesta ese turno, con todo el contexto
   if (!(await isLatestInbound()).ok) return { replied: false, reason: 'newer_message' };
 
-  const res = await sendKapsoText(lead.phone_e164, text);
+  const res = await sendKapsoText(lead.phone_e164, text, { source: 'vivi' });
   await logEvent(supabase, {
     lead_id: lead.id, direction: 'outbound', template_name: out.reply ? 'vivi' : 'claim_link',
     body: text, wa_message_id: res.messageId, status: res.ok ? 'sent' : 'failed', error: res.error,

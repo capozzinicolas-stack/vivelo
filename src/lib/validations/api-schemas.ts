@@ -422,6 +422,31 @@ export const ClaimOptOutSchema = z.object({
   reason: z.enum(['not_my_business', 'not_interested']),
 });
 
+// ─── Inbox de WhatsApp (admin) ───────────────────────────────
+
+export const InboxUpdateSchema = z.object({
+  assignedTo: z.string().uuid().nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
+  status: z.enum(['open', 'closed']).optional(),
+  vivi: z.enum(['pause', 'resume']).optional(),
+});
+
+export const InboxSendSchema = z.union([
+  z.object({ text: z.string().trim().min(1, 'Escribe un mensaje').max(4000) }),
+  z.object({
+    template: z.object({
+      name: z.string().min(1).max(512),
+      language: z.string().min(2).max(10),
+      params: z.record(z.string(), z.string().trim().min(1, 'Llena todos los campos de la plantilla').max(1000)),
+    }),
+  }),
+]);
+
+export const InboxNoteSchema = z.object({
+  body: z.string().trim().min(1, 'La nota esta vacia').max(2000),
+});
+
+
 export async function validateBody<T>(
   request: Request,
   schema: z.ZodSchema<T>

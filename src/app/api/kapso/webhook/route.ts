@@ -3,6 +3,7 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { verifyKapsoSignature } from '@/lib/kapso';
 import { handleInboundMessage, handleStatusEvent, respondWithVivi } from '@/lib/prospecting/outreach-runner';
 import { handleNonLeadInbound } from '@/lib/prospecting/inbound-other';
+import { recordWaMessage, updateWaMessageStatus } from '@/lib/wa-inbox';
 
 /**
  * POST /api/kapso/webhook — eventos de WhatsApp del numero de prospeccion.
@@ -16,6 +17,7 @@ export const maxDuration = 60;
 interface KapsoMessage {
   id?: string;
   from?: string;
+  to?: string;
   type?: string;
   text?: { body?: string };
   interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
@@ -24,8 +26,13 @@ interface KapsoMessage {
 }
 interface KapsoPayload {
   message?: KapsoMessage;
-  conversation?: { phone_number?: string };
+  conversation?: { phone_number?: string; contact_name?: string; kapso?: { contact_name?: string } };
 }
+
+const MEDIA_LABELS: Record<string, string> = {
+  image: '📷 Imagen', sticker: '🙂 Sticker', audio: '🎤 Audio', video: '🎬 Video',
+  document: '📎 Documento', location: '📍 Ubicación', contacts: '👤 Contacto', reaction: 'Reacción',
+};
 
 function messageText(m: KapsoMessage): string {
   return (
@@ -73,10 +80,29 @@ export async function POST(request: Request) {
       const m = p.message;
       if (!m) continue;
 
-      if (eventType === 'whatsapp.message.received') {
-        if (m.kapso?.direction && m.kapso.direction !== 'inbound') continue;
+      if (eventType === 'whatsapp.message.received' || eventType === 'whatsapp.message.sent') {
         const from = m.from || p.conversation?.phone_number || '';
         const text = messageText(m);
+        const isMedia = !!m.type && m.type !== 'text' && m.type !== 'button' && m.type !== 'interactive';
+        // Mensaje mandado desde la app de Kapso (no desde Vivelo): solo se guarda en el inbox
+        if (m.kapso?.direction === 'outbound' || eventType === 'whatsapp.message.sent') {
+          const to = m.to || p.conversation?.phone_number || '';
+          if (to) {
+            await recordWaMessage({
+              phone: to, direction: 'outbound', kind: isMedia ? 'media' : 'text',
+              body: text || MEDIA_LABELS[m.type || ''] || null, waMessageId: m.id ?? null, source: 'kapso',
+            }, supabase);
+          }
+          continue;
+        }
+        if (from) {
+          await recordWaMessage({
+            phone: from, direction: 'inbound', kind: isMedia ? 'media' : 'text',
+            body: isMedia ? [MEDIA_LABELS[m.type || ''] || `[${m.type}]`, text].filter(Boolean).join(' · ') : text,
+            waMessageId: m.id ?? null,
+            contactName: p.conversation?.kapso?.contact_name || p.conversation?.contact_name || null,
+          }, supabase);
+        }
         if (!from || !text) continue;
         let r = await handleInboundMessage(supabase, { from, text, waMessageId: m.id ?? null });
         if (!r.matched) {
@@ -101,7 +127,9 @@ export async function POST(request: Request) {
         const status = eventType.replace('whatsapp.message.', '');
         if (!['delivered', 'read', 'failed'].includes(status)) continue;
         const err = m.kapso?.statuses?.flatMap(s => s.errors || [])[0];
-        await handleStatusEvent(supabase, m.id, status, err ? `${err.code ?? ''} ${err.title ?? ''} ${err.message ?? ''}`.trim() : null);
+        const errText = err ? `${err.code ?? ''} ${err.title ?? ''} ${err.message ?? ''}`.trim() : null;
+        await handleStatusEvent(supabase, m.id, status, errText);
+        await updateWaMessageStatus(supabase, m.id, status, errText);
       }
     }
   } catch (err) {

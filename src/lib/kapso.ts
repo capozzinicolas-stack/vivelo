@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { TemplateMessage } from '@/lib/prospecting/outreach';
+import { recordWaMessage } from '@/lib/wa-inbox';
 
 /**
  * Cliente minimo de Kapso (proxy de la API de WhatsApp Cloud de Meta).
@@ -8,6 +9,13 @@ import type { TemplateMessage } from '@/lib/prospecting/outreach';
  */
 
 const BASE = 'https://api.kapso.ai/meta/whatsapp/v24.0';
+
+/** Quien manda el mensaje, para el inbox del admin */
+export interface SendMeta {
+  /** vivi | admin | sistema (por defecto) */
+  source?: string;
+  sentBy?: string | null;
+}
 
 export interface KapsoSendResult {
   ok: boolean;
@@ -50,7 +58,31 @@ async function post(body: Record<string, unknown>): Promise<KapsoSendResult> {
   }
 }
 
-export function sendKapsoTemplate(toE164: string, tpl: TemplateMessage): Promise<KapsoSendResult> {
+/** Guarda el envio en el inbox (no en modo mock) */
+async function record(toE164: string, res: KapsoSendResult, msg: { kind: 'text' | 'template'; body: string; tpl?: TemplateMessage }, meta?: SendMeta) {
+  if (res.mock) return;
+  await recordWaMessage({
+    phone: toE164,
+    direction: 'outbound',
+    kind: msg.kind,
+    body: msg.body,
+    templateName: msg.tpl?.name ?? null,
+    templateParams: msg.tpl ? Object.fromEntries(msg.tpl.params.map(p => [p.name, p.value])) : null,
+    waMessageId: res.messageId,
+    status: res.ok ? 'sent' : 'failed',
+    error: res.error,
+    source: meta?.source ?? 'sistema',
+    sentBy: meta?.sentBy ?? null,
+  });
+}
+
+export async function sendKapsoTemplate(toE164: string, tpl: TemplateMessage, meta?: SendMeta): Promise<KapsoSendResult> {
+  const res = await sendTemplateRaw(toE164, tpl);
+  await record(toE164, res, { kind: 'template', body: `${tpl.name} ${tpl.params.map(p => `${p.name}=${p.value}`).join(' ')}`.trim(), tpl }, meta);
+  return res;
+}
+
+function sendTemplateRaw(toE164: string, tpl: TemplateMessage): Promise<KapsoSendResult> {
   return post({
     to: toWa(toE164),
     type: 'template',
@@ -65,8 +97,10 @@ export function sendKapsoTemplate(toE164: string, tpl: TemplateMessage): Promise
 }
 
 /** Texto libre: solo funciona con la ventana de 24 h abierta (el lead escribio) */
-export function sendKapsoText(toE164: string, text: string): Promise<KapsoSendResult> {
-  return post({ to: toWa(toE164), type: 'text', text: { body: text, preview_url: true } });
+export async function sendKapsoText(toE164: string, text: string, meta?: SendMeta): Promise<KapsoSendResult> {
+  const res = await post({ to: toWa(toE164), type: 'text', text: { body: text, preview_url: true } });
+  await record(toE164, res, { kind: 'text', body: text }, meta);
+  return res;
 }
 
 /** Verifica X-Webhook-Signature: HMAC-SHA256 hex del body crudo */
