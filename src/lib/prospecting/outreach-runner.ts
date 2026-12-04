@@ -3,7 +3,7 @@ import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { alertAdmins } from '@/lib/alerts';
 import { toMexicoE164 } from './normalize';
 import { getViviAgenda, bookViviMeeting, meetingConfirmation, slotTakenText, normalizeEmail, type ViviAgenda } from '@/lib/vivi-agenda/agenda';
-import { viviGate, composeReply, hasAccount, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent, type ViviOutput } from './vivi';
+import { viviGate, composeReply, hasAccount, isOrganic, selectHistory, draftViviReply, VIVI_DEBOUNCE_MS, VIVI_MAX_REPLIES, type ViviLead, type ViviEvent, type ViviOutput } from './vivi';
 import { ensureClaimToken, claimUrl } from './claims';
 import { RECOVERY_TEMPLATES } from './recovery';
 import {
@@ -19,9 +19,9 @@ import {
  * que se enviaria.
  */
 
-const LEAD_COLUMNS = 'id, business_name, subcategory, municipality, rating, phone_e164, status, outreach_step, outreach_approved_at, opt_out_at, last_inbound_at, last_contacted_at, next_action_at, touch_count, claimed_at';
+const LEAD_COLUMNS = 'id, business_name, subcategory, municipality, rating, phone_e164, status, outreach_step, outreach_approved_at, opt_out_at, last_inbound_at, last_contacted_at, next_action_at, touch_count, claimed_at, source';
 
-type LeadRow = OutreachLead & { touch_count: number; claimed_at: string | null };
+type LeadRow = OutreachLead & { touch_count: number; claimed_at: string | null; source?: string | null };
 
 export interface StepResult {
   leadId: string;
@@ -219,7 +219,7 @@ export async function handleInboundMessage(supabase: SupabaseClient, msg: Inboun
 
   // Solo la primera respuesta del lead genera alerta; lo demas lo ves en el historial
   if ((intent === 'interested' || intent === 'busy') && !lead.last_inbound_at) {
-    await alertAdmins(`Respondio un lead: ${lead.business_name}`, [
+    await alertAdmins(lead.source === 'whatsapp_inbound' ? `Escribio alguien nuevo por WhatsApp: ${lead.business_name}` : `Respondio un lead: ${lead.business_name}`, [
       `Mensaje: "${msg.text.slice(0, 300)}"`,
       `Telefono: ${phone}`,
       enabled ? 'Vivi le esta contestando; si necesita a una persona te llega otra alerta.' : 'El envio esta apagado: nadie le contesto automaticamente.',
@@ -269,7 +269,7 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
 
   const { data: lead } = await supabase
     .from('provider_leads')
-    .select('id, business_name, subcategory, municipality, rating, status, claimed_at, phone_e164, opt_out_at, vivi_paused_at')
+    .select('id, business_name, subcategory, municipality, rating, status, claimed_at, phone_e164, opt_out_at, vivi_paused_at, source')
     .eq('id', leadId)
     .maybeSingle<ViviLead & { id: string; phone_e164: string | null; opt_out_at: string | null }>();
   if (!lead?.phone_e164 || lead.opt_out_at) return { replied: false, reason: 'no_phone_or_opt_out' };
@@ -292,22 +292,17 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
     return { replied: false, reason: 'limit' };
   }
 
-  const { data: events } = await supabase
-    .from('lead_outreach_events')
-    .select('direction, template_name, body, created_at')
-    .eq('lead_id', leadId)
-    .order('created_at', { ascending: true })
-    .limit(60);
+  const events = await loadViviHistory(supabase, leadId, lead.phone_e164);
 
   let out: ViviOutput;
   let agenda: ViviAgenda | null = null;
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
     agenda = await getViviAgenda(supabase, lead.id);
-    out = await draftViviReply(lead, (events || []) as ViviEvent[], agenda);
+    out = await draftViviReply(lead, events, agenda);
   } else {
     // Sin IA: solo el link de reclamo, una vez
     const alreadySent = (events || []).some(e => e.template_name === 'claim_link' || e.template_name === 'vivi');
-    if (alreadySent || hasAccount(lead)) return { replied: false, reason: 'no_ai' };
+    if (alreadySent || hasAccount(lead) || isOrganic(lead)) return { replied: false, reason: 'no_ai' };
     out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '', meeting_start: '', attendee_email: '', contact_name: '', meeting_reason: '' };
   }
   // Sin agenda no se puede agendar: pasa a humano como antes
@@ -316,7 +311,11 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
   }
 
   let link: string | null = null;
-  if (out.action === 'send_claim_link' && !hasAccount(lead)) {
+  // Contacto organico: nunca link de reclamo (no le armamos perfil), si el de registro
+  if (out.action === 'send_claim_link' && isOrganic(lead)) out = { ...out, action: 'send_signup_link' as const };
+  if (out.action === 'send_signup_link') {
+    link = hasAccount(lead) ? null : signupUrl();
+  } else if (out.action === 'send_claim_link' && !hasAccount(lead)) {
     const token = await ensureClaimToken(supabase, lead.id);
     link = token ? claimUrl(token) : null;
   }
@@ -430,4 +429,44 @@ export function revertFailedStep(lead: { status: string; touch_count: number }, 
     next_action_at: giveUp ? null : new Date(now.getTime() + FAILED_STEP_RETRY_HOURS * 60 * 60 * 1000).toISOString(),
     ...(giveUp ? { outreach_approved_at: null } : {}),
   };
+}
+
+/** Link de registro para proveedores que escribieron por su cuenta */
+export function signupUrl(): string {
+  const base = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') || 'https://solovivelo.com';
+  return `${base}/register?role=provider`;
+}
+
+/**
+ * Historial que lee Vivi: ultimos 100 mensajes y todo lo de los ultimos 7
+ * dias. Junta el historial de prospeccion con lo que el equipo contesto
+ * desde la app de Kapso (solo esta en el inbox).
+ */
+export async function loadViviHistory(supabase: SupabaseClient, leadId: string, phone: string | null, now = new Date()): Promise<ViviEvent[]> {
+  const since = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const cols = 'direction, template_name, body, created_at, wa_message_id';
+  const [last, recent] = await Promise.all([
+    supabase.from('lead_outreach_events').select(cols).eq('lead_id', leadId).order('created_at', { ascending: false }).limit(100),
+    supabase.from('lead_outreach_events').select(cols).eq('lead_id', leadId).gte('created_at', since).order('created_at', { ascending: false }).limit(300),
+  ]);
+  type Row = ViviEvent & { wa_message_id: string | null };
+  const rows = new Map<string, Row>();
+  for (const e of [...(last.data || []), ...(recent.data || [])] as Row[]) {
+    rows.set(e.wa_message_id || `${e.created_at}|${e.direction}|${e.body}`, e);
+  }
+
+  if (phone) {
+    const { data: conv } = await supabase.from('wa_conversations').select('id').eq('phone_e164', phone).maybeSingle();
+    if (conv) {
+      const { data: team } = await supabase.from('wa_messages')
+        .select('body, created_at, wa_message_id')
+        .eq('conversation_id', conv.id).eq('direction', 'outbound').eq('source', 'kapso')
+        .order('created_at', { ascending: false }).limit(100);
+      for (const m of team || []) {
+        const key = m.wa_message_id || `${m.created_at}|outbound|${m.body}`;
+        if (!rows.has(key)) rows.set(key, { direction: 'outbound', template_name: 'admin_reply', body: m.body, created_at: m.created_at, wa_message_id: m.wa_message_id });
+      }
+    }
+  }
+  return selectHistory([...rows.values()], now).map(({ direction, template_name, body, created_at }) => ({ direction, template_name, body, created_at }));
 }
