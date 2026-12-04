@@ -335,7 +335,8 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
     if (!booked) {
       finalText = 'Creo que el correo quedó incompleto 🙈 ¿Me lo confirmas para mandarte la invitación?';
     } else if (booked.ok) {
-      finalText = `${text}\n\n${meetingConfirmation(booked.slot, booked.meetUrl, booked.invited)}`;
+      // Mensaje completo armado por codigo (dia, hora, link y correo); reemplaza la frase de Vivi
+      finalText = meetingConfirmation(booked.slot, booked.meetUrl, booked.invited);
       await alertAdmins(`Vivi agendo una junta: ${lead.business_name}`, [
         `Cuando: ${booked.slot.label} (hora del centro, 30 min)`,
         `Invitacion enviada a: ${booked.invited ?? 'sin correo'}`,

@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { agendaBusy, createAgendaMeeting } from './google';
-import { freeSlots, offerSlots, pickValidSlot, slotLabel, MEETING_MINUTES, type BusyRange, type Slot } from './slots';
+import { freeSlots, offerSlots, pickValidSlot, slotLabel, slotWhen, MEETING_MINUTES, type BusyRange, type Slot } from './slots';
 
 /** Lo que Vivi sabe de la agenda en cada respuesta */
 export interface ViviAgenda {
@@ -85,9 +85,15 @@ export async function bookViviMeeting(
 
 /** Texto que se agrega a la respuesta de Vivi al confirmar */
 export function meetingConfirmation(slot: Slot, meetUrl: string | null, invited: string | null = null): string {
-  return `📅 ${slot.label} (hora del centro, ${MEETING_MINUTES} min)`
-    + (meetUrl ? `\nLink de Google Meet: ${meetUrl}` : '')
-    + (invited ? `\nTe mandé la invitación a ${invited} ✉️` : '');
+  return [
+    '¡Listo, quedó agendada! 🙌',
+    '',
+    `Nos vemos el ${slotWhen(slot.start)} (hora del centro) en una videollamada de ${MEETING_MINUTES} min con el equipo de Vivelo.`,
+    ...(meetUrl ? ['', `Link de la llamada: ${meetUrl}`] : []),
+    ...(invited ? ['', `Te mandé la invitación a ${invited} para que la tengas en tu calendario ✉️`] : []),
+    '',
+    'Si necesitas cambiar el horario, escríbeme por aquí.',
+  ].join('\n');
 }
 
 /** Si el horario se ocupo mientras tanto */

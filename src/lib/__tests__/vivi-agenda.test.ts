@@ -59,8 +59,11 @@ describe('state del OAuth', () => {
 
 describe('textos', () => {
   const slot = { start: '2026-12-07T17:00:00.000Z', end: '2026-12-07T17:30:00.000Z', label: slotLabel('2026-12-07T17:00:00.000Z') };
-  it('confirmación con Meet', () => {
-    expect(meetingConfirmation(slot, 'https://meet.google.com/abc')).toBe('📅 lunes 7 de diciembre, 11:00 (hora del centro, 30 min)\nLink de Google Meet: https://meet.google.com/abc');
+  it('confirmación completa con día, hora y link', () => {
+    const t = meetingConfirmation(slot, 'https://meet.google.com/abc');
+    expect(t).toContain('Nos vemos el lunes 7 de diciembre a las 11:00 (hora del centro)');
+    expect(t).toContain('Link de la llamada: https://meet.google.com/abc');
+    expect(t).not.toContain('invitación');
   });
   it('horario ocupado ofrece otros', () => expect(slotTakenText([slot])).toContain('• lunes 7 de diciembre, 11:00'));
   it('contexto para Vivi', () => {
@@ -79,8 +82,10 @@ describe('correo para la invitación', () => {
     expect(normalizeEmail('ana gmail.com')).toBe('invalid');
   });
   it('la confirmación dice a dónde llegó la invitación', () => {
-    const slot = { start: '2026-12-07T17:00:00.000Z', end: '2026-12-07T17:30:00.000Z', label: 'lunes 7 de diciembre, 11:00' };
-    expect(meetingConfirmation(slot, 'https://meet.google.com/abc', 'ana@gmail.com'))
-      .toBe('📅 lunes 7 de diciembre, 11:00 (hora del centro, 30 min)\nLink de Google Meet: https://meet.google.com/abc\nTe mandé la invitación a ana@gmail.com ✉️');
+    const slot = { start: '2026-12-07T19:00:00.000Z', end: '2026-12-07T19:30:00.000Z', label: 'x' };
+    const t = meetingConfirmation(slot, 'https://meet.google.com/abc', 'ana@gmail.com');
+    expect(t).toContain('Nos vemos el lunes 7 de diciembre a la 1:00'.replace('a la 1:00', 'a las 13:00'));
+    expect(t).toContain('Te mandé la invitación a ana@gmail.com');
   });
+
 });
