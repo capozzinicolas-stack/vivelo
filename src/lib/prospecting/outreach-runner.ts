@@ -308,7 +308,7 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
     // Sin IA: solo el link de reclamo, una vez
     const alreadySent = (events || []).some(e => e.template_name === 'claim_link' || e.template_name === 'vivi');
     if (alreadySent || hasAccount(lead)) return { replied: false, reason: 'no_ai' };
-    out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '', meeting_start: '', attendee_email: '' };
+    out = { reply: '', action: 'send_claim_link' as const, handoff_reason: '', meeting_start: '', attendee_email: '', contact_name: '', meeting_reason: '' };
   }
   // Sin agenda no se puede agendar: pasa a humano como antes
   if (out.action === 'book_meeting' && !agenda) {
@@ -331,7 +331,12 @@ export async function respondWithVivi(supabase: SupabaseClient, leadId: string, 
     const email = normalizeEmail(out.attendee_email);
     const booked = email === 'invalid'
       ? null
-      : await bookViviMeeting(supabase, { id: lead.id, business_name: lead.business_name, phone_e164: lead.phone_e164 }, out.meeting_start, agenda, email);
+      : await bookViviMeeting(
+        supabase,
+        { id: lead.id, business_name: lead.business_name, phone_e164: lead.phone_e164, subcategory: lead.subcategory, municipality: lead.municipality },
+        out.meeting_start, agenda,
+        { attendeeEmail: email, contactName: out.contact_name, reason: out.meeting_reason },
+      );
     if (!booked) {
       finalText = 'Creo que el correo quedó incompleto 🙈 ¿Me lo confirmas para mandarte la invitación?';
     } else if (booked.ok) {

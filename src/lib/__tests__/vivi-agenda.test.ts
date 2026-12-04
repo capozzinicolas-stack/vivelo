@@ -89,3 +89,24 @@ describe('correo para la invitación', () => {
   });
 
 });
+
+describe('notas del evento', () => {
+  const lead = { id: 'l', business_name: 'Banquetes Lupita', phone_e164: '+525512345678', subcategory: null, municipality: 'Coyoacán' };
+  it('incluye empresa, contacto, giro, motivo y nada interno', async () => {
+    const { meetingDescription, meetingTitle } = await import('@/lib/vivi-agenda/agenda');
+    const d = meetingDescription(lead, { attendeeEmail: 'lupita@gmail.com', contactName: 'Lupita', reason: 'Resolver dudas sobre comisiones antes de publicar.' });
+    expect(meetingTitle(lead)).toBe('Vivelo × Banquetes Lupita · videollamada');
+    expect(d).toContain('Empresa: Banquetes Lupita');
+    expect(d).toContain('Contacto: Lupita');
+    expect(d).toContain('Giro: servicios para eventos · Coyoacán');
+    expect(d).toContain('Correo: lupita@gmail.com');
+    expect(d).toContain('Motivo: Resolver dudas sobre comisiones antes de publicar.');
+    expect(d).not.toMatch(/admin\.solovivelo|inbox/i);
+  });
+  it('sin nombre ni motivo usa un motivo genérico y omite contacto', async () => {
+    const { meetingDescription } = await import('@/lib/vivi-agenda/agenda');
+    const d = meetingDescription(lead, {});
+    expect(d).not.toContain('Contacto:');
+    expect(d).toContain('Motivo: Resolver dudas sobre cómo publicar Banquetes Lupita en Vivelo');
+  });
+});
