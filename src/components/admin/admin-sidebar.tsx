@@ -29,7 +29,7 @@ import {
   Receipt,
   Image as ImageIcon,
   Gift,
-  MessagesSquare, Radar, Clapperboard, Inbox, FileCheck2 } from 'lucide-react';
+  MessagesSquare, Radar, Clapperboard, Inbox, FileCheck2, CalendarClock } from 'lucide-react';
 
 const adminNavItems = [
   { label: 'Resumen', href: '/dashboard', icon: LayoutDashboard },
@@ -44,6 +44,7 @@ const adminNavItems = [
   { label: 'Referidos', href: '/dashboard/referidos', icon: Gift },
   { label: 'Inbox WhatsApp', href: '/dashboard/inbox', icon: Inbox },
   { label: 'Plantillas WhatsApp', href: '/dashboard/plantillas', icon: FileCheck2 },
+  { label: 'Agenda de Vivi', href: '/dashboard/agenda', icon: CalendarClock },
   { label: 'Prospeccion', href: '/dashboard/prospeccion', icon: Radar },
   { label: 'Generador de posts', href: '/dashboard/generador', icon: Clapperboard },
   { label: 'Banners', href: '/dashboard/banners', icon: ImageIcon },
