@@ -39,7 +39,7 @@ interface NavGroup { title: string | null; items: NavItem[] }
 export const adminNavGroups: NavGroup[] = [
   { title: null, items: [{ label: 'Resumen', href: '/dashboard', icon: LayoutDashboard }] },
   {
-    title: 'Captacion de proveedores',
+    title: 'Prospeccion',
     items: [
       { label: 'Prospeccion', href: '/dashboard/prospeccion', icon: Radar },
       { label: 'Inbox WhatsApp', href: '/dashboard/inbox', icon: Inbox },
