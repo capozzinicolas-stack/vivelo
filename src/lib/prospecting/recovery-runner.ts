@@ -2,10 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendKapsoTemplate, sendKapsoText } from '@/lib/kapso';
 import { isTemplateApproved } from '@/lib/kapso-templates';
 import { claimUrl } from './claims';
+import { agendaBusy } from '@/lib/vivi-agenda/google';
+import { freeSlots, offerSlots, type Slot } from '@/lib/vivi-agenda/slots';
 import { logEvent } from './outreach-runner';
 import { outreachSendEnabled, isBusyReply, mentionsEvent, laterUntil } from './outreach';
 import {
   recoveryDue, recoveryText, recoveryTemplate, recoveryFamilyOf, recoveryTemplatesEnabled, isAutoReply,
+  shouldOfferMeeting, meetingChoices,
   RECOVERY_TEXT_EVENT, type RecoveryLead, type RecoveryContext, type RecoveryDecision,
 } from './recovery';
 
@@ -86,11 +89,12 @@ export function buildRecoveryContext(
 }
 
 /**
- * onlyBusy: solo el seguimiento a quien dijo "estoy en un evento" (texto
- * libre, no gasta tope). Lo usa el cron de la manana.
+ * onlyText: solo recordatorios de texto libre (ventana de 24 h abierta; no
+ * gastan tope). Lo usa el cron de la manana para alcanzar a quien escribio
+ * despues del envio de las 11:00, antes de que se cierre su ventana.
  */
 export async function processRecovery(
-  supabase: SupabaseClient, capRemaining: number, now = new Date(), opts: { onlyBusy?: boolean } = {},
+  supabase: SupabaseClient, capRemaining: number, now = new Date(), opts: { onlyText?: boolean } = {},
 ) {
   const enabled = outreachSendEnabled();
   const templatesOn = recoveryTemplatesEnabled();
@@ -133,6 +137,28 @@ export async function processRecovery(
   const services = new Map((svcRes.data || []).map(s => [s.id, s]));
   const active = new Set((activeRes.data || []).map(s => s.provider_id));
 
+  // Horarios libres del equipo para ofrecer videollamada (se lee una sola vez)
+  let meetingOffer: Slot[] | null = null;
+  let withMeeting: Set<string> | null = null;
+  const meetingSlotsFor = async (lead: Row, d: RecoveryDecision): Promise<Slot[]> => {
+    if (!withMeeting) {
+      const { data } = await supabase.from('vivi_meetings').select('lead_id')
+        .in('lead_id', ids).eq('status', 'scheduled').gt('starts_at', now.toISOString());
+      withMeeting = new Set((data || []).map(m => m.lead_id as string));
+    }
+    if (!shouldOfferMeeting(lead, d, withMeeting.has(lead.id))) return [];
+    if (meetingOffer === null) {
+      try {
+        const busy = await agendaBusy(supabase, now, new Date(now.getTime() + 14 * DAY_MS));
+        meetingOffer = busy ? meetingChoices(offerSlots(freeSlots(now, busy))) : [];
+      } catch (err) {
+        console.error('[Recovery] No se pudo leer la agenda:', err);
+        meetingOffer = [];
+      }
+    }
+    return meetingOffer;
+  };
+
   const results: RecoveryResult[] = [];
   for (const lead of leads) {
     if (!lead.phone_e164) continue;
@@ -147,7 +173,7 @@ export async function processRecovery(
       lastLaterReply(leadInbound),
     );
     const d = recoveryDue(lead, ctx, now);
-    if (!d || (opts.onlyBusy && !d.busy)) continue;
+    if (!d || (opts.onlyText && d.mode !== 'text')) continue;
 
     const base = { leadId: lead.id, business: lead.business_name, family: d.family, touch: d.touch, mode: d.mode };
     if (d.mode === 'template') {
@@ -167,7 +193,7 @@ export async function processRecovery(
       body = recoveryText(lead, d, {
         claimUrl: lead.claim_token ? claimUrl(lead.claim_token) : null,
         panelUrl: `${siteUrl()}/dashboard/proveedor/servicios`,
-      });
+      }, await meetingSlotsFor(lead, d));
       templateName = RECOVERY_TEXT_EVENT[d.family];
       res = await sendKapsoText(lead.phone_e164, body);
     } else {

@@ -7,20 +7,21 @@ import { alertAdmins } from '@/lib/alerts';
 export const maxDuration = 60;
 
 /**
- * Cron de la manana (9:00 CDMX): seguimiento a los leads que contestaron
- * "ahorita estoy en un evento / ocupado" despues del envio de las 11:00 del
- * dia anterior, antes de que se cierre su ventana de 24 h. Solo texto libre.
- * El cron de las 11:00 (outreach) cubre a los que contestaron en la manana.
+ * Cron de la manana (9:00 CDMX): recordatorios de texto libre a los leads que
+ * escribieron despues del envio de las 11:00 del dia anterior, antes de que
+ * se cierre su ventana de 24 h: los "estoy en un evento / ocupado" y los que
+ * mostraron interes pero no avanzaron (con oferta de videollamada si hay
+ * agenda). El cron de las 11:00 (outreach) cubre a los que escribieron en la manana.
  */
 export async function GET(request: Request) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   try {
-    const { enabled, results } = await processRecovery(createAdminSupabaseClient(), 0, new Date(), { onlyBusy: true });
+    const { enabled, results } = await processRecovery(createAdminSupabaseClient(), 0, new Date(), { onlyText: true });
     const failed = results.filter(r => r.outcome === 'failed');
     if (failed.length) {
-      await alertAdmins('Seguimiento a ocupados: fallaron envios', failed.map(f => `${f.business}: ${f.error}`));
+      await alertAdmins('Seguimiento de la manana: fallaron envios', failed.map(f => `${f.business}: ${f.error}`));
     }
     return NextResponse.json({
       enabled,

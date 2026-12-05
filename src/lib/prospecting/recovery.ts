@@ -13,6 +13,7 @@
  */
 
 import { servicePhrase } from './outreach';
+import { slotWhen, type Slot } from '@/lib/vivi-agenda/slots';
 import { templatesKillSwitchOff } from '@/lib/kapso-templates';
 import type { TemplateMessage } from './outreach';
 
@@ -235,6 +236,33 @@ export function recoveryDue(lead: RecoveryLead, ctx: RecoveryContext, now: Date)
     : { family: 'claim', touch: done.length + 1, mode, opened };
 }
 
+/**
+ * ¿Le ofrecemos una videollamada en el recordatorio? Solo con texto libre
+ * (ventana abierta), si platico con nosotros de verdad (no solo su bot) y si
+ * no tiene ya una junta agendada.
+ */
+export function shouldOfferMeeting(
+  lead: Pick<RecoveryLead, 'last_inbound_at'>, d: RecoveryDecision, hasMeeting: boolean,
+): boolean {
+  return d.mode === 'text' && !d.firstLink && !!lead.last_inbound_at && !hasMeeting;
+}
+
+/** Dos horarios para ofrecer: el primero y otro de un dia distinto si hay */
+export function meetingChoices(offer: Slot[]): Slot[] {
+  if (offer.length < 2) return offer.slice(0, 1);
+  const day = (s: Slot) => slotWhen(s.start).split(' a la')[0];
+  const other = offer.find(s => day(s) !== day(offer[0])) ?? offer[1];
+  return [offer[0], other];
+}
+
+/** Invitacion a una llamada corta con horarios reales del calendario */
+export function meetingOfferLine(slots: Slot[]): string {
+  if (!slots.length) return '';
+  const when = slots.map(s => slotWhen(s.start));
+  const options = when.length === 2 ? `el ${when[0]} o el ${when[1]}` : `el ${when[0]}`;
+  return `Si prefieres, lo vemos juntos en una videollamada corta y te ayudo a dejarlo listo. ¿Te acomoda ${options}? (hora CDMX)`;
+}
+
 /** Nombre corto y natural del negocio para el saludo */
 function negocio(lead: Pick<RecoveryLead, 'business_name'>): string {
   return lead.business_name.trim();
@@ -247,38 +275,41 @@ function negocio(lead: Pick<RecoveryLead, 'business_name'>): string {
 export function recoveryText(
   lead: Pick<RecoveryLead, 'business_name' | 'subcategory'>,
   d: RecoveryDecision,
-  links: { claimUrl: string | null; panelUrl: string }
+  links: { claimUrl: string | null; panelUrl: string },
+  meeting: Slot[] = [],
 ): string {
   const n = negocio(lead);
+  const offer = meetingOfferLine(meeting);
+  const call = offer ? `\n\n${offer}` : '';
   if (d.family === 'claim') {
     const link = links.claimUrl ? `\n\n${links.claimUrl}` : '';
     if (d.callback) {
-      return `¡Hola! 😊 Quedamos en escribirte por estas fechas. El perfil de ${n} en Vivelo sigue guardado; cuando quieras lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nSi prefieres dejarlo para otro momento, contéstame y lo movemos.`;
+      return `¡Hola! 😊 Quedamos en escribirte por estas fechas. El perfil de ${n} en Vivelo sigue guardado; cuando quieras lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}${call}\n\nSi prefieres dejarlo para otro momento, contéstame y lo movemos.`;
     }
     if (d.busy) {
       const hi = d.busy.event ? '¡Hola! ¿Cómo te fue en el evento? 🎉' : '¡Hola! Ya con más calma 😊';
-      return `${hi} Te dejo el perfil que armamos para ${n} en Vivelo. Ahí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
+      return `${hi} Te dejo el perfil que armamos para ${n} en Vivelo. Ahí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}${call}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
     }
     if (d.touch === 1 && d.firstLink) {
-      return `¡Hola! 😊 Como te contaba, ya armamos un perfil gratis para ${n} en Vivelo con la info pública de tu negocio. Aquí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
+      return `¡Hola! 😊 Como te contaba, ya armamos un perfil gratis para ${n} en Vivelo con la info pública de tu negocio. Aquí lo revisas, ajustas tu precio y lo publicas en un par de minutos:${link}${call}\n\nNo pagas nada por publicar: solo una comisión cuando vendes. Si no te interesa, contéstame "no, gracias" y no te vuelvo a escribir.`;
     }
     if (d.touch === 1 && d.opened) {
-      return `¡Hola de nuevo! 😊 ¿Pudiste revisar el perfil que armamos para ${n}? Si algo no te convenció o te atoraste en algún paso, cuéntame y lo resolvemos juntos. Publicarlo toma un par de minutos:${link}`;
+      return `¡Hola de nuevo! 😊 ¿Pudiste revisar el perfil que armamos para ${n}? Si algo no te convenció o te atoraste en algún paso, cuéntame y lo resolvemos juntos. Publicarlo toma un par de minutos:${link}${call}`;
     }
     if (d.touch === 1) {
-      return `¡Hola! Te dejo otra vez el link de tu perfil por si se perdió entre tantos mensajes 🙌 Ahí lo revisas, ajustas tu precio y listo:${link}\n\nCualquier duda, aquí estoy.`;
+      return `¡Hola! Te dejo otra vez el link de tu perfil por si se perdió entre tantos mensajes 🙌 Ahí lo revisas, ajustas tu precio y listo:${link}${call}\n\nCualquier duda, aquí estoy.`;
     }
-    return `Solo paso a recordarte que el perfil de ${n} sigue guardado 😊 Cuando tengas un ratito lo publicas desde aquí:${link}\n\nY si prefieres dejarlo para más adelante, también está perfecto.`;
+    return `Solo paso a recordarte que el perfil de ${n} sigue guardado 😊 Cuando tengas un ratito lo publicas desde aquí:${link}${call}\n\nY si prefieres dejarlo para más adelante, también está perfecto.`;
   }
 
   if (d.reason === 'revision') {
     return d.touch === 1
-      ? `¡Hola! 😊 El equipo revisó tu servicio de ${servicePhrase(lead.subcategory)} y dejó un par de ajustes para poder publicarlo. Los ves en tu panel:\n\n${links.panelUrl}\n\nSi algo no queda claro, escríbeme y te ayudo.`
-      : `¿Cómo vas con los ajustes de ${n}? Ya casi está 🙌 En cuanto los guardes lo volvemos a revisar:\n\n${links.panelUrl}\n\nSi te atoraste, dime y lo vemos juntos.`;
+      ? `¡Hola! 😊 El equipo revisó tu servicio de ${servicePhrase(lead.subcategory)} y dejó un par de ajustes para poder publicarlo. Los ves en tu panel:\n\n${links.panelUrl}${call}\n\nSi algo no queda claro, escríbeme y te ayudo.`
+      : `¿Cómo vas con los ajustes de ${n}? Ya casi está 🙌 En cuanto los guardes lo volvemos a revisar:\n\n${links.panelUrl}${call}\n\nSi te atoraste, dime y lo vemos juntos.`;
   }
   return d.touch === 1
-    ? `¡Qué gusto tenerte en Vivelo, ${n}! 🎉 Para aprobar tu servicio solo falta un detalle: unas fotos de tus eventos. Las agregas desde tu panel en un minuto:\n\n${links.panelUrl}\n\n¿Te ayudo con algo?`
-    : `¡Hola! 😊 Tu perfil de ${n} está a unas fotos de publicarse. Cuando puedas, súbelas aquí y lo revisamos enseguida:\n\n${links.panelUrl}\n\nSi tienes cualquier duda, aquí estoy.`;
+    ? `¡Qué gusto tenerte en Vivelo, ${n}! 🎉 Para aprobar tu servicio solo falta un detalle: unas fotos de tus eventos. Las agregas desde tu panel en un minuto:\n\n${links.panelUrl}${call}\n\n¿Te ayudo con algo?`
+    : `¡Hola! 😊 Tu perfil de ${n} está a unas fotos de publicarse. Cuando puedas, súbelas aquí y lo revisamos enseguida:\n\n${links.panelUrl}${call}\n\nSi tienes cualquier duda, aquí estoy.`;
 }
 
 /** Plantilla para fuera de la ventana de 24 h */
