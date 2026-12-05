@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
@@ -133,7 +133,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 
 // ─── Pagina ───────────────────────────────────────────────────
 
-export default function InboxPage() {
+export default function InboxPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
+  // ?c=<conversacion> abre esa conversacion (link desde la ficha del lead en Prospeccion)
+  const { c: initialConversation } = use(searchParams);
   const { toast } = useToast();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [q, setQ] = useState('');
@@ -143,7 +145,7 @@ export default function InboxPage() {
   const [allTags, setAllTags] = useState<string[]>([]);
   const [counts, setCounts] = useState({ unread: 0, mine: 0, unassigned: 0 });
   const [loadingList, setLoadingList] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialConversation || null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [showPanel, setShowPanel] = useState(true);
   const [templates, setTemplates] = useState<Template[]>([]);

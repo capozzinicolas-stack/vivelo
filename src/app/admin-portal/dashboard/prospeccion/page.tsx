@@ -13,6 +13,9 @@ import type { ExportColumn } from '@/lib/export';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Loader2, Search, MapPin, ExternalLink, Instagram, AlertTriangle, Radar, Link2, Send, MessageCircle, PauseCircle } from 'lucide-react';
 import { ProspectingFunnel } from '@/components/admin/prospecting-funnel';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { LeadPipeline } from '@/components/admin/crm/lead-pipeline';
+import { LeadDrawer } from '@/components/admin/crm/lead-drawer';
 import { isRecoveryEvent } from '@/lib/prospecting/recovery';
 import type { ProviderLead, LeadSourcingRun, LeadStatus, LeadOutreachEvent } from '@/types/database';
 
@@ -92,6 +95,9 @@ const exportColumns: ExportColumn[] = [
 
 export default function AdminProspeccionPage() {
   const { toast } = useToast();
+  const [tab, setTab] = useState('pipeline');
+  const [openLeadId, setOpenLeadId] = useState<string | null>(null);
+  const [crmReload, setCrmReload] = useState(0);
   const [statusFilter, setStatusFilter] = useState<string>('qualified');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [zoneFilter, setZoneFilter] = useState('');
@@ -293,6 +299,19 @@ export default function AdminProspeccionPage() {
         </div>
       )}
 
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="h-auto flex-wrap">
+          <TabsTrigger value="pipeline">Pipeline</TabsTrigger>
+          <TabsTrigger value="leads">Leads</TabsTrigger>
+          <TabsTrigger value="embudo">Embudo</TabsTrigger>
+          <TabsTrigger value="busquedas">Busquedas</TabsTrigger>
+        </TabsList>
+
+      <TabsContent value="pipeline" className="space-y-6">
+        <LeadPipeline onOpenLead={setOpenLeadId} reloadToken={crmReload} />
+      </TabsContent>
+
+      <TabsContent value="embudo" className="space-y-6">
       <ProspectingFunnel
         reloadToken={reloadToken}
         categoryLabels={CATEGORY_LABELS}
@@ -301,7 +320,7 @@ export default function AdminProspeccionPage() {
           setSearchInput(name);
           setSearch(name);
           setPage(1);
-          document.getElementById('leads-table')?.scrollIntoView({ behavior: 'smooth' });
+          setTab('leads');
         }}
         extraKpi={
           <Card>
@@ -314,6 +333,9 @@ export default function AdminProspeccionPage() {
         }
       />
 
+      </TabsContent>
+
+      <TabsContent value="busquedas" className="space-y-6">
       <Card>
         <CardHeader><CardTitle className="text-base">Buscar ahora</CardTitle></CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3">
@@ -336,6 +358,9 @@ export default function AdminProspeccionPage() {
         </CardContent>
       </Card>
 
+      </TabsContent>
+
+      <TabsContent value="leads" className="space-y-6">
       <Card id="leads-table">
         <CardHeader><CardTitle className="text-base">Leads</CardTitle></CardHeader>
         <CardContent className="space-y-4">
@@ -389,7 +414,7 @@ export default function AdminProspeccionPage() {
                     {(payload?.data || []).map(lead => (
                       <TableRow key={lead.id}>
                         <TableCell className="max-w-[240px]">
-                          <div className="font-medium truncate" title={lead.business_name}>{lead.business_name}</div>
+                          <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" title="Abrir ficha" onClick={() => setOpenLeadId(lead.id)}>{lead.business_name}</button>
                           <div className="flex gap-2 text-xs text-muted-foreground">
                             {lead.source === 'self_signup' && <span className="rounded bg-sky-50 px-1.5 text-sky-700">Se registro solo</span>}
                             {lead.website && <a href={lead.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:underline"><ExternalLink className="h-3 w-3" />web</a>}
@@ -468,6 +493,10 @@ export default function AdminProspeccionPage() {
         </CardContent>
       </Card>
 
+      </TabsContent>
+
+      {/* Historial de busquedas: va con la pestaña Busquedas (vive aqui por orden del archivo) */}
+      {tab === 'busquedas' && (
       <Card>
         <CardHeader><CardTitle className="text-base">Ultimas busquedas</CardTitle></CardHeader>
         <CardContent>
@@ -507,6 +536,11 @@ export default function AdminProspeccionPage() {
           </div>
         </CardContent>
       </Card>
+      )}
+      </Tabs>
+
+      <LeadDrawer leadId={openLeadId} onClose={() => setOpenLeadId(null)} onChanged={() => { setCrmReload(n => n + 1); }} />
+
       <Dialog open={!!historyLead} onOpenChange={open => { if (!open) setHistoryLead(null); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>WhatsApp · {historyLead?.business_name}</DialogTitle></DialogHeader>
