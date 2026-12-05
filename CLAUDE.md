@@ -22,7 +22,7 @@ npm start        # Servidor de produccion
 
 ### Menu del Admin
 
-`src/components/admin/admin-sidebar.tsx` (`adminNavGroups`): secciones colapsables — Resumen, Captacion de proveedores (Prospeccion, Inbox, Agenda de Vivi, Plantillas), Operacion (Reservas, Servicios, Reviews), Proveedores (Proveedores, Datos fiscales, Referidos), Finanzas, Marketing y contenido (Marketing, Blog, Generador), Sistema (Usuarios, Configuracion, Notificaciones, Avisos WhatsApp). La seccion de la pagina actual arranca abierta; lo abierto/cerrado a mano se guarda en localStorage (`vivelo-admin-menu-open`). Mi Perfil se abre desde la tarjeta del usuario. Los roles limitados (`ADMIN_LEVEL_CONFIG.allowedSections`) solo filtran el menu.
+`src/components/admin/admin-sidebar.tsx` (`adminNavGroups`): secciones colapsables — Resumen, Prospeccion (Prospeccion, Inbox, Agenda de Vivi, Plantillas), Operacion (Reservas, Servicios, Reviews), Proveedores (Proveedores, Datos fiscales, Referidos), Finanzas, Marketing y contenido (Marketing, Blog, Generador), Sistema (Usuarios, Configuracion, Notificaciones, Avisos WhatsApp). La seccion de la pagina actual arranca abierta; lo abierto/cerrado a mano se guarda en localStorage (`vivelo-admin-menu-open`). Mi Perfil se abre desde la tarjeta del usuario. Los roles limitados (`ADMIN_LEVEL_CONFIG.allowedSections`) solo filtran el menu.
 
 ### Enrutamiento Dual-Domain
 
