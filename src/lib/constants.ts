@@ -267,7 +267,7 @@ export const ADMIN_LEVEL_CONFIG: Record<AdminLevel, {
   },
   marketing: {
     label: 'Marketing',
-    description: 'Campanas, banners, contenido, notificaciones, conversaciones',
+    description: 'Campanas, banners, contenido, notificaciones, avisos WhatsApp, prospeccion',
     allowedSections: [
       '/dashboard',
       '/dashboard/marketing',

@@ -217,9 +217,9 @@ export default function ConversacionesDashboard() {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <MessagesSquare className="h-6 w-6" />
-            Conversaciones
+            Avisos WhatsApp
           </h1>
-          <p className="text-muted-foreground text-sm">Touchpoints y metricas de mensajes</p>
+          <p className="text-muted-foreground text-sm">Avisos automaticos a clientes y proveedores: actividad y linea de tiempo por reserva</p>
         </div>
         <Button
           variant="outline"
@@ -236,12 +236,12 @@ export default function ConversacionesDashboard() {
         </Button>
       </div>
 
-      <Tabs defaultValue="flujos">
-        <TabsList>
-          <TabsTrigger value="flujos">Flujos</TabsTrigger>
-          <TabsTrigger value="touchpoints">Touchpoints</TabsTrigger>
+      <Tabs defaultValue="actividad">
+        <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="actividad">Actividad</TabsTrigger>
           <TabsTrigger value="por-reserva">Por Reserva</TabsTrigger>
+          <TabsTrigger value="flujos">Flujos (Mirlo, historico)</TabsTrigger>
+          <TabsTrigger value="touchpoints">Touchpoints (Mirlo, historico)</TabsTrigger>
         </TabsList>
 
         {/* ─── Tab: Flujos ───────────────────────────────────── */}
