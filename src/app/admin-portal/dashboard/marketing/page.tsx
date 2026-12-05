@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, use } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { LandingBannersManager } from '@/components/admin/landing-banners-manager';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
@@ -27,9 +28,12 @@ import {
   getAllFeaturedProviders, createFeaturedProvider, deleteFeaturedProvider,
 } from '@/lib/supabase/queries';
 
-export default function AdminMarketingPage() {
+export default function AdminMarketingPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { categories, getSubcategoriesByCategory, getSubcategoryIcon } = useCatalog();
   const { toast } = useToast();
+  // ?tab=landing (el viejo /dashboard/banners redirige aqui)
+  const { tab: initialTab } = use(searchParams);
+  const [tab, setTab] = useState(initialTab || 'destaques');
   const [placements, setPlacements] = useState<FeaturedPlacement[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [services, setServices] = useState<Service[]>([]);
@@ -395,12 +399,13 @@ export default function AdminMarketingPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Marketing</h1>
 
-      <Tabs defaultValue="destaques">
-        <TabsList>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="destaques">Areas de Destaque</TabsTrigger>
           <TabsTrigger value="proveedores">Proveedores Destacados</TabsTrigger>
           <TabsTrigger value="campanas">Campanas</TabsTrigger>
           <TabsTrigger value="banners">Banners y Showcase</TabsTrigger>
+          <TabsTrigger value="landing">Banners de landing</TabsTrigger>
           <TabsTrigger value="brandbook">Brand Book</TabsTrigger>
         </TabsList>
 
@@ -1000,6 +1005,9 @@ export default function AdminMarketingPage() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+        <TabsContent value="landing" className="space-y-6">
+          <LandingBannersManager />
         </TabsContent>
       </Tabs>
     </div>
